@@ -1,0 +1,329 @@
+.quick-controls {
+  align-self: start;
+}
+.q-toggle {
+  display: none;
+}
+@media (max-width: 980px) {
+  .page-quick .q-toggle {
+    display: inline-flex;
+    justify-self: start;
+  }
+  .page-quick .q-toggle[aria-expanded='false'] + .quick-controls {
+    display: none;
+  }
+}
+.quick-controls > .spread,
+.q-examples {
+  padding-bottom: 16px;
+  border-bottom: 1px solid #dcded4;
+}
+.quick-controls .q-examples {
+  padding: 16px 0 0;
+  border-bottom: 0;
+  border-top: 1px solid #dcded4;
+}
+.q-examples .field > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quick-results,
+.quick-results > section {
+  min-width: 0;
+}
+.quick-results button,
+.quick-controls button {
+  line-height: 1.45;
+}
+.q-wrap {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.q-source {
+  color: #576a63;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+}
+.q-math .katex-display {
+  margin: 0;
+}
+.q-description,
+.q-hint,
+.q-empty p {
+  color: #576a63;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 8px 0 0;
+}
+.quick-controls button.q-unit,
+.quick-results button.q-link {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+  color: #166550;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.quick-controls button.q-unit {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.quick-results button.q-link:hover,
+.quick-controls button.q-unit:hover {
+  text-decoration: underline;
+}
+.q-highlights {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 19px 0;
+  gap: 0;
+}
+.q-highlights button {
+  display: block;
+  text-align: left;
+  padding: 2px 8px 2px 20px;
+  min-width: 0;
+  border-radius: 0;
+  border-left: 1px solid #dcded4;
+  overflow-wrap: anywhere;
+}
+.q-highlights button:first-child {
+  border-left: none;
+  padding-left: 0;
+}
+.q-highlights button > span {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 14px;
+  color: #576a63;
+}
+.q-highlights svg {
+  color: #906423;
+}
+.q-highlights strong {
+  display: inline-block;
+  max-width: 100%;
+  font:
+    normal 39px/1.16 Georgia,
+    'Liberation Serif',
+    serif;
+  letter-spacing: -1.5px;
+  color: #193f36;
+}
+.q-highlights small {
+  color: #576a63;
+}
+.q-rates {
+  display: grid;
+  gap: 0 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid #dcded4;
+  margin: 12px 0;
+  padding-top: 9px;
+}
+.q-rates button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 14px;
+  padding: 6px 0;
+  color: #576a63;
+}
+.q-rates button b {
+  font-weight: 600;
+  color: #193f36;
+}
+.q-rates button:hover,
+.q-highlights button:hover,
+.q-percentiles button:hover {
+  background: #f5f4ed;
+}
+.q-method,
+.q-point {
+  background: #f6f5ef;
+  margin-top: 14px;
+  border-radius: 9px;
+  padding: 12px 17px;
+}
+.q-equation {
+  display: flex;
+  gap: 8px 24px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.q-math {
+  overflow-x: auto;
+  padding: 8px 0;
+  font-size: 15px;
+}
+.q-sub {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.q-equation .q-hint {
+  margin: 0;
+  width: 100%;
+}
+.q-chart {
+  width: 100%;
+  height: 186px;
+  margin: 8px 0;
+}
+.q-switch {
+  display: flex;
+  background: #f6f5ef;
+  border: 1px solid #dcded4;
+  border-radius: 8px;
+  padding: 3px;
+  max-width: 100%;
+}
+.q-switch button {
+  color: #576a63;
+  padding: 6px 12px;
+  font-size: 14px;
+  border-radius: 5px;
+}
+.q-switch button[aria-pressed='true'] {
+  background: #166550;
+  color: white;
+}
+.q-percentiles {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  gap: 6px 14px;
+}
+.q-percentiles button {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 0;
+  color: #576a63;
+  font-size: 14px;
+}
+.q-percentiles button span {
+  font-weight: 600;
+}
+.q-percentiles button b {
+  color: #193f36;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.q-distribution details summary {
+  font-size: 14px;
+  color: #166550;
+  cursor: pointer;
+}
+.q-distribution details > div {
+  max-height: 420px;
+  overflow-y: auto;
+}
+.q-sensitivity select {
+  font-size: 14px;
+  padding: 8px 11px;
+  color: #193f36;
+  border: 1px solid #d9ddd4;
+  border-radius: 7px;
+  background: #fafaf6;
+  max-width: 100%;
+}
+.q-sensitivity .table-wrap {
+  margin-top: 12px;
+  scroll-padding-inline-start: 96px;
+}
+.q-sensitivity table {
+  min-width: max(660px, 100%);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  width: max-content;
+}
+.q-sensitivity td {
+  padding: 1px;
+  border: none;
+}
+.q-sensitivity th {
+  font-weight: 500;
+  text-align: center;
+  padding: 7px 4px;
+  color: #576a63;
+}
+.q-sensitivity th:first-child {
+  position: sticky;
+  left: 0;
+  background: #fffefa;
+}
+.q-sensitivity td button {
+  display: block;
+  padding: 7px;
+  color: #193f36;
+  text-align: center;
+  width: 100%;
+  border-radius: 3px;
+  font-size: inherit;
+  min-width: 60px;
+}
+.q-sensitivity button[data-base='true'] {
+  box-shadow: inset 0 0 0 2px #166550;
+}
+.q-sensitivity td button[aria-pressed='true'],
+.q-sensitivity td button:hover {
+  box-shadow: inset 0 0 0 2px #906423;
+}
+.q-empty svg {
+  margin-bottom: 15px;
+  color: #906423;
+}
+@media (max-width: 1080px) {
+  .q-highlights {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 15px;
+  }
+  .q-highlights button:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .q-rates {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 620px) {
+  .q-percentiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quick-controls {
+    order: 0;
+  }
+  .q-highlights strong {
+    font-size: 32px;
+  }
+  .q-highlights button {
+    padding-left: 12px;
+  }
+  .q-highlights button > span {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .q-method,
+  .q-point {
+    padding: 10px 12px;
+  }
+  .q-math,
+  .q-sub {
+    font-size: 14px;
+  }
+  .q-switch button {
+    font-size: 13px;
+    padding: 6px 9px;
+  }
+}

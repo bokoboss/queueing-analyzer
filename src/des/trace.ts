@@ -616,6 +616,10 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
 
   add('storage', 'พื้นที่ใช้ได้จริง', 'Usable storage', m.storage, 'm', 'S=S_0-r', d.storage + ' − ' + d.reserve, {
     operands: { storage: d.storage, reserve: d.reserve },
+    sourceRefs: [
+      model,
+      'TxDOT §4.5.5 · Queue length and storage context only · https://www.txdot.gov/content/txdotoms/us/en/manuals/des/tsp/chapter-4-traffic-analysis-methodology--tools--and/4-5-moes/4-5-5-queue-length.html',
+    ],
     eventRefs: [],
   })
   const worst = rows.find((row) => row.excess === m.peakExcess)!
@@ -1015,6 +1019,17 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
     '\\max_r X_{max,r}',
     'max = ' + stats.maxPeak,
     multi,
+  )
+  const maxTime = r.summaries.reduce((best, a) => (a.exceed > best.exceed ? a : best))
+  add(
+    'maxExceed',
+    'เวลาล้นรวมมากที่สุดต่อรอบ',
+    'Longest total exceedance in a run',
+    maxTime.exceed,
+    's',
+    '\\max_r t_{over,r}',
+    'R' + maxTime.replication + ' · ' + maxTime.exceed + ' s',
+    { ...multi, operands: { replication: maxTime.replication, exceed: maxTime.exceed } },
   )
   add(
     'meanExceed',

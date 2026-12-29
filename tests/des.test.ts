@@ -1,3 +1,4 @@
+import { distributionStep } from '../src/des'
 import { readFileSync, existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import katex from 'katex'
@@ -29,6 +30,16 @@ it('uses half-open quarter hours and clips long states across boundaries', () =>
   expect(full.metrics.periods.map((p) => p.exceed)).toEqual([900, 900, 900, 1])
   for (const p of r.metrics.periods)
     expect(p.initial + p.arrivals - p.departures - p.rejected).toBe(p.residual)
+})
+it('traces observed wait bins and strict survival of peak lengths from ledgers', () => {
+  const g = simulate(exampleDes(), 'data')
+  expect(g.distributions.waits.reduce((n, p) => n + p.count, 0)).toBe(300)
+  expect(distributionStep(g, 'wait', 0)).toMatchObject({ rawValue: 30, operands: { start: 0, end: 1 } })
+  expect(distributionStep(g, 'risk', 1)).toMatchObject({
+    rawValue: 0,
+    operands: { x: 48, above: 0, runs: 1 },
+  })
+  expect(distributionStep(g, 'risk', 0).rawValue).toBe(100)
 })
 function assertLedger(r: DesResult) {
   for (const row of r.history) {

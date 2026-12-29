@@ -294,6 +294,7 @@ export interface Statistics {
   waitCI: CI | null
 }
 export interface DesResult {
+  distributions: ReturnType<typeof import('./distributions').distributions>
   runId: string
   replication: number
   vehicles: Vehicle[]

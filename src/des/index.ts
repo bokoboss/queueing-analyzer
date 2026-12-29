@@ -1,3 +1,5 @@
+import { distributions } from './distributions'
+export { distributionStep } from './distributions'
 import { seconds, tick } from './arrivals'
 import { execute } from './engine'
 import { summarize } from './metrics'
@@ -57,6 +59,7 @@ export function simulate(
     events: selected.events,
     history: selected.history,
     intervals: metrics.spill.intervals,
+    distributions: distributions(selected.vehicles, summaries),
     metrics,
     summaries,
     statistics,

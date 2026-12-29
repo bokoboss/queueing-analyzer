@@ -112,6 +112,16 @@ export function decision(s: Scenario, r: Run, c: Criterion) {
     return 'uncertain'
   return assess(c, value, ci)
 }
+function metricSteps(r: Run, metric: string) {
+  const key: Record<string, string[]> = {
+    peakM: ['maxPeak'],
+    exceed: ['maxExceed'],
+    meanWait: ['stats.meanWait', 'waitCI.0', 'waitCI.1'],
+    risk: ['risk', 'wilson.0', 'wilson.1', 'precision'],
+    p95: ['peak.p95', 'p95CI.0', 'p95CI.1'],
+  }
+  return (key[metric] ?? [metric]).filter((id) => r.trace.some((x) => x.stepId === id || x.metricId === id))
+}
 export async function calculate(
   s: Scenario,
   replication = 1,
@@ -149,6 +159,7 @@ export async function calculate(
         'Project criterion',
         {
           scope: c.population,
+          dependencies: metricSteps(r, metric),
           operands: {
             metric,
             threshold: c.threshold,
@@ -219,6 +230,7 @@ export async function compare(
           source: criterion.source,
         },
         sourceRefs: [baseline?.runId ?? r.runId, r.runId],
+        dependencies: metricSteps(r, metric),
       }
       const trace = [
         ...r.trace,
