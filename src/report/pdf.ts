@@ -89,13 +89,13 @@ export async function pdf(ctx: ReportContext): Promise<Blob> {
       fontSize: cover ? 21 : 14,
       bold: true,
       color: cover ? ink : green,
-      margin: [0, cover ? 0 : 12, 0, 4],
+      margin: [0, cover ? 0 : ctx.summary ? 9 : 12, 0, 4],
       headlineLevel: 1,
     }
     const body = s.paragraphs.map((p): Content => ({
       text: pdfText(p),
       wordBreak: /\S{65,}/.test(p) ? 'break-all' : 'normal',
-      margin: [0, 2, 0, 4],
+      margin: ctx.summary ? [0, 1, 0, 2] : [0, 2, 0, 4],
     }))
     const newPage =
       (s.number === 23 && content.length) || (s.number === 2 && !ctx.summary && chartSection === 1)
