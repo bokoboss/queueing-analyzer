@@ -1,0 +1,2 @@
+# R0–R7 implementation log
+Baseline ffafbb7936c005032907b8a3a5148424c30694ff. R0 done. Code preserved, original smoke and reference Python checks passed. See EXISTING_APPLICATION_AUDIT.md. Pinned npm dependencies installed. Standalone static Vite build selected. R1–3 engines under parallel development. R4–7 pending integration and actual acceptance evidence. No changes to Pages or remote. FIELD VALIDATION PENDING.
