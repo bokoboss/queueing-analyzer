@@ -1,0 +1,1 @@
+survey_day,set,gate,direction,lane,timestamp_local,until_local,waiting_veh,in_service_veh,tail_m,stop_reference,boundary,usable_storage_m,excess_veh,queue_state,closure_reason,clock_resolution_s,surveyor_code
