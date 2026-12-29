@@ -90,6 +90,19 @@ export const scenarioSchema = z.strictObject({
   observedDate: z.union([z.iso.date(), z.literal('')]),
   sources: z.record(short, text),
   demandImport: demandImportSchema.optional(),
+  // Only the active form values are kept. The simulation always uses des.
+  guide: z
+    .strictObject({
+      input: z.enum(['total', 'table', 'times']),
+      mode: z.enum(['group', 'even', 'times']),
+      unsure: z.boolean(),
+      unit: z.enum(['seconds', 'hourly']),
+      size: z.int().min(2).max(10000),
+      gap: z.number().min(0).max(3600),
+      parts: z.array(z.tuple([z.number().positive().max(86400), z.int().min(0).max(10000)])).max(50000),
+      sample: z.boolean(),
+    })
+    .optional(),
   des: desSchema,
   quick: quickSchema,
   mode: z.enum(['des', 'quick']),

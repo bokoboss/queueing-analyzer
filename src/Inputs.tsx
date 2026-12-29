@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { FileInput, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { FileInput, Plus, SlidersHorizontal, Trash2, ListChecks, Play } from 'lucide-react'
 import { type DesInput, type Arrival, type Service } from './des/types'
 import { desSchema } from './des/schema'
 import { serviceMoments } from './des'
-import { type Scenario, type Project, scenarioSchema, rateAtImport } from './domain'
+import { type Scenario, type Project, scenarioSchema, rateAtImport, projectSchema, snapshot } from './domain'
 import { translate, Field, Num, Select, Dialog, Warning, Table, type Translate } from './ui'
 import { display } from './trace'
+import { ServiceSetting } from './ServiceInput'
 import { importedSourcePrefix, scenarioLabel } from './scenarioLabel'
 import { excel, guess, sheet, periods, type Mapping, type ImportKind } from './import'
 
@@ -29,7 +30,7 @@ const arrivals = (t: Translate) => ({
   constant: t('ช่วงห่างคงที่', 'Constant spacing'),
   poisson: 'Poisson',
   fixed: t('สุ่มแบบตรึงยอด', 'Random, fixed count'),
-  observed: t('เวลาเข้าจริง', 'Observed timestamps'),
+  observed: t('เวลามาถึงรายคัน', 'Individual timestamps'),
   profile: t('ปริมาณรายช่วง', 'Demand profile'),
 })
 function list(s: string) {
@@ -52,10 +53,12 @@ function Override({
   v,
   set,
   t,
+  en,
 }: {
   v: Service | undefined
   set: (s: Service | undefined) => void
   t: Translate
+  en: boolean
 }) {
   return (
     <div>
@@ -83,13 +86,23 @@ function Override({
       </button>
       {v && (
         <div className="formgrid">
-          <ServiceFields v={v} t={t} set={set} />
+          <ServiceFields v={v} t={t} en={en} set={set} />
         </div>
       )}
     </div>
   )
 }
-function ServiceFields({ v, set, t }: { v: Service; set: (s: Service) => void; t: Translate }) {
+function ServiceFields({
+  v,
+  set,
+  t,
+  en,
+}: {
+  v: Service
+  set: (s: Service) => void
+  t: Translate
+  en: boolean
+}) {
   const f = (p: Partial<Service>) => set({ ...v, ...p })
   let m
   try {
@@ -106,7 +119,7 @@ function ServiceFields({ v, set, t }: { v: Service; set: (s: Service) => void; t
         set={(kind) => f({ kind, components: [], weights: kind === 'mixture' ? v.values.map(() => 1) : [] })}
       />
       {['constant', 'exponential', 'gamma', 'lognormal'].includes(v.kind) && (
-        <Num name={t('เวลาเฉลี่ย', 'Mean')} value={v.mean} set={(mean) => f({ mean })} unit="s" />
+        <ServiceSetting en={en} label={t('เวลาเฉลี่ย', 'Mean')} seconds={v.mean} set={(mean) => f({ mean })} />
       )}
       {['gamma', 'lognormal'].includes(v.kind) && (
         <Num name="SD" value={v.sd} set={(sd) => f({ sd })} unit="s" />
@@ -148,7 +161,20 @@ export function Inputs({
   en,
   advanced,
   load,
-}: { advanced: () => void; load: () => void } & Settings) {
+  guided,
+  example,
+  run,
+  disabled,
+  previewing,
+}: {
+  advanced: () => void
+  load: () => void
+  guided?: () => void
+  example?: () => void
+  run: () => void
+  disabled: boolean
+  previewing: boolean
+} & Settings) {
   const d = s.des,
     a = d.arrival,
     v = d.service,
@@ -156,13 +182,21 @@ export function Inputs({
   const set = (patch: Partial<DesInput>) => change({ ...s, des: { ...d, ...patch } })
   const arr = (p: Partial<Arrival>) => set({ arrival: { ...a, ...p } })
   return (
-    <aside className="panel controls setup">
+    <aside className="panel controls setup" inert={previewing}>
       <div className="spread subhead">
         <h2>{s.direction === 'in' ? t('ตั้งค่าทางเข้า', 'Entry settings') : t('ตั้งค่าทางออก', 'Exit settings')}</h2>
         <button onClick={advanced} aria-label={t('ตั้งค่าขั้นสูง', 'Advanced settings')}>
           <SlidersHorizontal />
         </button>
       </div>
+      {(example || guided) && (
+        <button className="wizard-button outline" disabled={disabled} onClick={guided ?? example}>
+          <ListChecks />
+          {guided
+            ? t('กลับไปแบบทีละขั้น', 'Back to guided entry')
+            : t('ลองกรอกตัวอย่างทีละขั้น', 'Try a guided example')}
+        </button>
+      )}
       <Select
         name={t('รูปแบบการมาถึง', 'Arrival process')}
         value={a.kind}
@@ -233,11 +267,14 @@ export function Inputs({
         </small>
       )}
       {v.kind === 'constant' ? (
-        <Num
-          name={t('เวลาบริการคงที่', 'Service time')}
-          value={v.mean}
-          set={(mean) => set({ service: { ...v, mean } })}
-          unit={t('วินาที/คัน', 's/veh')}
+        <ServiceSetting
+          en={en}
+          label={t('เวลาบริการคงที่', 'Service time')}
+          seconds={v.mean}
+          initialUnit={s.guide?.unit}
+          set={(mean, unit) =>
+            change({ ...s, guide: s.guide && { ...s.guide, unit }, des: { ...d, service: { ...v, mean } } })
+          }
         />
       ) : (
         <button className="outline full" onClick={advanced}>
@@ -277,6 +314,10 @@ export function Inputs({
       <small>
         {t('ที่มา', 'Source')} · {s.source || t('ค่าเริ่มต้น รอระบุที่มา', 'Default, source required')}
       </small>
+      <button className="mobile-run primary full" disabled={disabled} onClick={run}>
+        <Play />
+        {t('จำลองด้วยค่าที่กรอก', 'Run with these inputs')}
+      </button>
     </aside>
   )
 }
@@ -284,7 +325,7 @@ export function validation(s: Scenario, en: boolean) {
   const r = scenarioSchema.safeParse(s)
   const t = translate(en)
   const fields: Record<string, string> = {
-    'des.service.mean': t('เวลาบริการ (วินาที)', 'Service time (s)'),
+    'des.service.mean': t('เวลาหรืออัตราระบายต่อช่อง', 'Service time or rate per lane'),
     'des.arrival.rate': t('อัตราเข้า (คัน/ชม.)', 'Arrival rate (veh/h)'),
     'des.arrival.count': t('จำนวนรถ', 'Vehicle count'),
     'des.arrival.group': t('จำนวนรถต่อกลุ่ม', 'Vehicles per group'),
@@ -295,7 +336,7 @@ export function validation(s: Scenario, en: boolean) {
     'des.storage': t('ระยะสะสมรถ (เมตร)', 'Storage length (m)'),
     'des.pitch': t('ระยะครอบครองต่อคัน (เมตร)', 'Occupied length per vehicle (m)'),
     'quick.lambda': t('อัตราการเข้า', 'Arrival rate'),
-    'quick.service': t('เวลาบริการ (วินาที)', 'Service time (s)'),
+    'quick.service': t('เวลาหรืออัตราบริการต่อช่อง', 'Service time or rate per channel'),
     'quick.c': t('จำนวนช่องบริการ', 'Service channels'),
   }
   const actions: Record<string, string> = {
@@ -327,9 +368,15 @@ export function validation(s: Scenario, en: boolean) {
         })
         .join(' · ')
 }
-export function Advanced({ s: base, change, en, close }: { close: () => void } & Settings) {
+export function Advanced({
+  s: base,
+  change,
+  en,
+  close,
+  sampling,
+}: { close: () => void; sampling?: boolean } & Settings) {
   const [s, edit] = useState(base),
-    [tab, tabSet] = useState(0),
+    [tab, tabSet] = useState(sampling ? 3 : 0),
     [json, jsonSet] = useState(''),
     [err, error] = useState('')
   const t = translate(en),
@@ -340,6 +387,21 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
     <Num name={label} unit={unit} value={Number(d[k])} set={(v) => set({ [k]: v })} />
   )
   const issue = validation(s, en)
+  function readRaw() {
+    try {
+      return desSchema.parse(JSON.parse(json))
+    } catch (e) {
+      error(
+        t(
+          'ตรวจข้อมูลดิบก่อนเปลี่ยนหน้าหรือใช้การตั้งค่า',
+          'Check the raw data before switching tabs or applying settings',
+        ) +
+          ' · ' +
+          String(e).slice(0, 400),
+      )
+      return undefined
+    }
+  }
   const update = <T,>(rows: T[], i: number, patch: Partial<T>) =>
     rows.map((r, j) => (j === i ? { ...r, ...patch } : r))
   const del = (fn: () => void) => (
@@ -361,7 +423,14 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
           <button
             key={v}
             className={tab === i ? 'active' : ''}
+            aria-pressed={tab === i}
             onClick={() => {
+              if (tab === i) return
+              if (tab === 4) {
+                const next = readRaw()
+                if (!next) return
+                edit({ ...s, des: next })
+              }
               tabSet(i)
               error('')
               if (i === 4) jsonSet(JSON.stringify(d, null, 2))
@@ -397,7 +466,7 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
           </div>
           <h3>{t('บริการต่อคัน', 'Service per vehicle')}</h3>
           <div className="formgrid">
-            <ServiceFields t={t} v={d.service} set={(service) => set({ service })} />
+            <ServiceFields t={t} en={en} v={d.service} set={(service) => set({ service })} />
           </div>
           <p>
             {t(
@@ -505,6 +574,7 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
               <div key={i}>
                 <h4>{v.id}</h4>
                 <Override
+                  en={en}
                   t={t}
                   v={v.service}
                   set={(service) => set({ classes: update(d.classes, i, { service }) })}
@@ -610,6 +680,7 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
                 }
               />
               <Override
+                en={en}
                 t={t}
                 v={v.service}
                 set={(service) => set({ laneSpecs: update(d.laneSpecs, i, { service }) })}
@@ -624,6 +695,7 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
                 <div key={id}>
                   <h4>{id}</h4>
                   <Override
+                    en={en}
                     t={t}
                     v={v.byClass?.[id]}
                     set={(service) => {
@@ -708,7 +780,10 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
             className="code"
             rows={15}
             value={json}
-            onChange={(e) => jsonSet(e.target.value)}
+            onChange={(e) => {
+              jsonSet(e.target.value)
+              error('')
+            }}
           />
         </>
       )}
@@ -719,12 +794,10 @@ export function Advanced({ s: base, change, en, close }: { close: () => void } &
           className="primary"
           disabled={tab !== 4 && !!issue}
           onClick={() => {
-            try {
-              change({ ...s, des: tab === 4 ? desSchema.parse(JSON.parse(json)) : d })
-              close()
-            } catch (e) {
-              error(String(e).slice(0, 500))
-            }
+            const next = tab === 4 ? readRaw() : d
+            if (!next) return
+            change({ ...s, des: next })
+            close()
           }}
         >
           {t('ใช้การตั้งค่า', 'Apply settings')}
@@ -749,6 +822,31 @@ export function Metadata({
   const [a, edit] = useState(s),
     [b, set] = useState(p),
     t = translate(en)
+  // Arrival rows are stored as offsets. Editing their origin would silently move every observation.
+  const clockLocked = !!s.demandImport || s.guide?.input === 'table' || s.guide?.input === 'times'
+  const checked = projectSchema.safeParse(snapshot(b, a))
+  const issue = checked.error?.issues[0]
+  const reason = !issue
+    ? ''
+    : !Number.isInteger(a.year) || a.year < 1900 || a.year > 3000
+      ? t('ระบุปี ค.ศ. เป็นจำนวนเต็มตั้งแต่ 1900 ถึง 3000', 'Enter a whole analysis year from 1900 to 3000.')
+      : !Number.isFinite(a.des.duration) || a.des.duration < 0.001 || a.des.duration > 604800
+        ? t('ระบุระยะเวลาวัดตั้งแต่ 0.001 ถึง 604,800 วินาที', 'Enter a period from 0.001 to 604,800 seconds.')
+        : !b.name.trim() || !b.timezone.trim() || !a.name.trim() || !a.gateId.trim() || !a.date || !a.start
+          ? t(
+              'กรอกชื่อโครงการ เขตเวลา ชื่อทางเลือก ประตู วันที่ และเวลาเริ่มให้ครบ',
+              'Enter the project, time zone, scenario, gate, date and start time.',
+            )
+          : issue.code === 'too_big' && issue.origin === 'string'
+            ? t('ข้อความยาวเกินกำหนด กรอกได้ไม่เกิน ', 'Text is too long. Maximum characters allowed · ') +
+              issue.maximum
+            : issue.path.includes('periods') || issue.path.includes('times')
+              ? t(
+                  'ระยะเวลาวัดต้องสอดคล้องกับเวลารถมาถึง ตรวจช่วงเวลาในข้อมูลรถ',
+                  'The period must match the arrival schedule. Check the arrival times.',
+                )
+              : validation(a, en) ||
+                t('โปรดตรวจข้อมูลโครงการและช่วงเวลาอีกครั้ง', 'Check the project details and time window.')
   const field = (k: keyof Project, name: string) => (
     <Field name={name} value={String(b[k])} set={(v) => set({ ...b, [k]: v })} />
   )
@@ -773,6 +871,19 @@ export function Metadata({
         {field('source', t('แหล่งข้อมูลโครงการ', 'Project source'))}
       </div>
       <h3>{t('ทางเลือกและจุดบริการ', 'Scenario and facility')}</h3>
+      {clockLocked && (
+        <p>
+          {s.demandImport
+            ? t(
+                'เวลาผูกกับข้อมูลที่นำเข้า หากต้องการใช้เวลาอื่น ให้สร้างทางเลือกใหม่ ตั้งช่วงเวลาแล้วนำเข้าข้อมูลอีกครั้ง',
+                'Imported arrivals use this period. To change it, create a scenario, set its time window and import the arrivals again.',
+              )
+            : t(
+                'เวลาผูกกับตารางรถ เลือก “แก้ข้อมูล” ในหน้าสรุปผลเพื่อปรับช่วงเวลาและตรวจเวลารถมาถึงพร้อมกัน',
+                'The recorded arrivals use this period. Choose “Edit inputs” on the summary to review the period and arrival times together.',
+              )}
+        </p>
+      )}
       <div className="formgrid">
         <Field
           name={t('ชื่อทางเลือก', 'Scenario')}
@@ -798,12 +909,21 @@ export function Metadata({
           }}
         />
         {f('date', t('วันที่', 'Date'), 'date')}
-        {f('start', t('เริ่มวัดผล', 'Start time'), 'time')}
-        <Num
+        <Field
+          type="time"
+          name={t('เริ่มวัดผล', 'Start time')}
+          value={a.start}
+          disabled={clockLocked}
+          set={(start) => edit({ ...a, start })}
+        />
+        <Field
           name={t('ระยะเวลาวัด', 'Period')}
+          type="number"
+          disabled={clockLocked}
+          min={0.001}
           unit="s"
-          value={a.des.duration}
-          set={(duration) => edit({ ...a, des: { ...a.des, duration } })}
+          value={Number.isFinite(a.des.duration) ? a.des.duration : ''}
+          set={(text) => edit({ ...a, des: { ...a.des, duration: text === '' ? NaN : Number(text) } })}
         />
         <Num name={t('ปีวิเคราะห์ ค.ศ.', 'Analysis year')} value={a.year} set={(year) => edit({ ...a, year })} />
         {f('phase', t('ระยะโครงการ', 'Project phase'))}
@@ -848,15 +968,10 @@ export function Metadata({
           />
         ))}
       </div>
+      {reason && <Warning>{reason}</Warning>}
       <div className="actions">
         <button onClick={close}>{t('ยกเลิก', 'Cancel')}</button>
-        <button
-          className="primary"
-          disabled={
-            !b.name.trim() || !b.timezone.trim() || !a.name.trim() || !a.gateId.trim() || !a.date || !a.start
-          }
-          onClick={() => apply(b, a)}
-        >
+        <button className="primary" disabled={!checked.success} onClick={() => apply(b, a)}>
           {t('บันทึกข้อมูล', 'Apply')}
         </button>
       </div>
@@ -864,6 +979,8 @@ export function Metadata({
   )
 }
 export function DemandImport({ s, change, en, close }: { close: () => void } & Settings) {
+  const request = useRef(0)
+  const [reading, setReading] = useState(false)
   const t = translate(en),
     [raw, write] = useState(''),
     [map, assign] = useState<Mapping>(guess([])),
@@ -876,10 +993,19 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
   function load(v: string) {
     write(v)
     try {
-      const h = guess(sheet(v).headers)
+      const headers = sheet(v).headers
+      const h = guess(headers)
       assign(h)
-      units(/rate/i.test(h.value) ? 'rate' : 'count')
-      if (!h.end && h.start) mode('observed')
+      const hourly = /rate/i.test(h.value)
+      units(hourly ? 'rate' : 'count')
+      if (
+        !h.end &&
+        h.start &&
+        !h.value &&
+        (headers.length === 1 || /^(arrival|arrival_s|timestamp|เวลามาถึง|เวลาเข้า)$/i.test(h.start))
+      )
+        mode('observed')
+      else if (kind === 'observed' || (hourly && (kind === 'fixed' || kind === 'platoon'))) mode('constant')
       error('')
     } catch (e) {
       error(String(e))
@@ -919,23 +1045,33 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
         onChange={async (e) => {
           const f = e.target.files?.[0]
           if (!f) return
+          const id = ++request.current
+          setReading(true)
+          error('')
           try {
             const r = await excel(f)
+            if (request.current !== id) return
             setSource(f.name)
             setSheetName(r.sheetName)
             load(r.raw)
           } catch (x) {
+            if (request.current !== id) return
             error(String(x))
             write('')
+          } finally {
+            if (request.current === id) setReading(false)
           }
         }}
       />
+      {reading && <p role="status">{t('กำลังอ่านไฟล์…', 'Reading file…')}</p>}
       <textarea
         aria-label="Paste"
         rows={5}
         placeholder={'gate,direction,start,end,count_veh'}
         value={raw}
         onChange={(e) => {
+          request.current++
+          setReading(false)
           setSource('Paste')
           setSheetName('')
           load(e.target.value)
@@ -1030,7 +1166,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
         <button onClick={close}>{t('ยกเลิก', 'Cancel')}</button>
         <button
           className="primary"
-          disabled={!res || !!err || !!issue}
+          disabled={reading || !res || !!err || !!issue}
           onClick={() => {
             if (res) {
               change({

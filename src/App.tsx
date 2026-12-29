@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   BookOpen,
@@ -14,6 +14,9 @@ import {
   Save,
   Settings2,
   Square,
+  Pencil,
+  ListChecks,
+  FlaskConical,
 } from 'lucide-react'
 import {
   noCriterion,
@@ -43,9 +46,15 @@ import { Details, Exports, ReportView } from './ReportView'
 import type { Format, ReportContext } from './report'
 import type { Job } from './worker'
 import type { Grid } from './design'
+import { Wizard, type WizardProgress } from './guided/Wizard'
+import { fresh, sample, type Draft } from './guided/model'
+import { guidedDraft, guidedProject, arrivalDescription, gateLabel } from './guidedScenario'
+import { TrialActions, useExperiments } from './Experiments'
+import { isFull, previewProject, refreshTrial } from './guided/alternatives'
 
 type View = 'des' | 'quick' | 'compare' | 'report'
-type Modal = 'projects' | 'advanced' | 'import' | 'meta' | 'details' | 'export' | ''
+type Modal = 'projects' | 'advanced' | 'sampling' | 'import' | 'meta' | 'details' | 'export' | ''
+type Entry = 'new' | 'append' | 'edit' | 'example'
 export function App() {
   const [en, language] = useState(() => getPreference('qa2.lang') === 'en'),
     t = translate(en)
@@ -66,7 +75,19 @@ export function App() {
   const [format, fmt] = useState<Format>('pdf'),
     [report, configure] = useState<Partial<ReportContext>>({ summary: true })
   const current = useRef<Worker | null>(null)
+  const lastValid = useRef<Scenario | undefined>(undefined)
   const s = p?.scenarios.find((x) => x.id === p.activeId)
+  const [entry, enter] = useState<Entry>()
+  const wizard = useRef<WizardProgress>(null)
+  // A draft stays in memory when the user detours to the example, never in its saved project.
+  const [held, hold] = useState<WizardProgress>()
+  const [manual, setManual] = useState(false)
+  const draft = useMemo(() => (s?.guide ? guidedDraft(s, en) : undefined), [s, en])
+  const experiment = useExperiments(s, run, draft, en)
+  const preview = experiment.selected
+  const shown = preview?.scenario ?? s
+  const output = preview?.run ?? run
+  const simple = view === 'des' && !!draft && !manual
   function cancel() {
     const old = current.current
     current.current = null
@@ -124,13 +145,16 @@ export function App() {
     setInitial('')
   }
   function open(q: Project, auto = false) {
+    if (entry !== 'example' && q.projectId !== p?.projectId) hold(undefined)
     clear()
     close()
     setProject(q)
+    enter(undefined)
+    setManual(false)
     toggle(false)
     const active = q.scenarios.find((x) => x.id === q.activeId)
     tab(active?.mode ?? 'des')
-    if (active && auto) compute(active)
+    if (active && (auto || (active.mode === 'des' && active.guide && guidedDraft(active)))) compute(active)
   }
   useEffect(() => {
     let live = true
@@ -161,6 +185,7 @@ export function App() {
   }, [en])
   useEffect(() => {
     if (!p || !projectSchema.safeParse(p).success) return
+    lastValid.current = s
     persist(p)
       .then(() => saveFail(false))
       .catch(() => saveFail(true))
@@ -170,6 +195,21 @@ export function App() {
     const id = setTimeout(() => note(''), 4000)
     return () => clearTimeout(id)
   }, [notice])
+  useEffect(() => {
+    if (!entry || modal) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') leaveWizard()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [entry, modal, held])
+  function leaveWizard() {
+    const back = entry === 'example' && held
+    enter(back ? 'new' : undefined)
+    if (!back) hold(undefined)
+    fail('')
+    window.scrollTo(0, 0)
+  }
   if (p === undefined)
     return (
       <main>
@@ -179,6 +219,35 @@ export function App() {
   function projects(action = '') {
     setInitial(action)
     popup('projects')
+  }
+  function begin(target: Entry) {
+    if (target === 'example') hold(wizard.current ?? undefined)
+    close()
+    cancel()
+    fail('')
+    enter(target)
+  }
+  function submit(d: Draft) {
+    try {
+      const q = guidedProject(
+        d,
+        en,
+        entry === 'edit' || entry === 'append' ? (p ?? undefined) : undefined,
+        entry === 'edit' ? s : undefined,
+      )
+      if (entry === 'example') {
+        q.name = t('ตัวอย่าง · ', 'Example · ') + q.name.slice(0, 240)
+        q.scenarios[0].sourceType = 'synthetic'
+        q.scenarios[0].source = q.scenarios[0].source.replace(
+          ' · ',
+          t(' · ข้อมูลตัวอย่าง · ', ' · Sample data · '),
+        )
+      }
+      open(projectSchema.parse(q), true)
+      window.scrollTo(0, 0)
+    } catch (err) {
+      fail(err instanceof Error ? err.message.slice(0, 300) : t('โปรดตรวจข้อมูล', 'Check your inputs'))
+    }
   }
   const loadExample = () => open(examples(en), true)
   const languageButton = (
@@ -197,7 +266,7 @@ export function App() {
     </Warning>
   )
   const projectDialog = modal === 'projects' && (
-    <Projects p={p} en={en} close={close} open={open} initial={initial} />
+    <Projects p={p} en={en} close={close} open={open} initial={initial} guided={() => begin('new')} />
   )
   const footer = (
     <footer>
@@ -209,9 +278,64 @@ export function App() {
       <span className="credit" lang="en">
         Orchestrated by <strong>KITTIPAT TANGITTINUNT</strong>
       </span>
-      {run && <span>{run.runId}</span>}
+      {!entry && output && <span>{output.runId}</span>}
     </footer>
   )
+  if (entry) {
+    const example = entry === 'example'
+    return (
+      <>
+        <header className="top welcome-top guide-head">
+          <div className="brand">
+            <Brand />
+          </div>
+          <div className="row tools">
+            {entry === 'new' && (
+              <button className="outline" onClick={() => begin('example')}>
+                <FlaskConical />
+                {t('ลองตัวอย่าง', 'Example')}
+              </button>
+            )}
+            {example && (
+              <button className="outline" onClick={() => begin('new')}>
+                {t('กรอกเอง', 'My inputs')}
+              </button>
+            )}
+            {languageButton}
+          </div>
+        </header>
+        <main className="guide-window">
+          {storageWarning}
+          {example && (
+            <strong className="sample-active">
+              {t(
+                'ข้อมูลตัวอย่าง · บันทึกเป็นโครงการตัวอย่างแยกต่างหาก',
+                'Sample data · Saved as a separate example project',
+              )}
+            </strong>
+          )}
+          <Wizard
+            key={entry}
+            ref={wizard}
+            resume={entry === 'new' ? held : undefined}
+            en={en}
+            busy={!!busy}
+            error={error}
+            submit={submit}
+            initial={
+              entry === 'edit' && draft
+                ? draft
+                : { ...(example ? sample : fresh), gate: t('ประตู A', 'Gate A') }
+            }
+            cancel={leaveWizard}
+            review={entry === 'edit'}
+            switchToAdvanced={entry === 'new' ? () => projects('new') : undefined}
+          />
+        </main>
+        {projectDialog}
+      </>
+    )
+  }
   if (!p)
     return (
       <>
@@ -223,25 +347,40 @@ export function App() {
         </header>
         <main className="welcome-main">
           {storageWarning}
-          <Welcome en={en} create={() => projects('new')} load={() => projects()} demo={loadExample} />
+          <Welcome en={en} create={() => begin('new')} load={() => projects()} demo={loadExample} />
           {footer}
         </main>
         {projectDialog}
       </>
     )
   const project = p
+  const full = isFull(project)
   const valid = projectSchema.safeParse(project).success,
     issue = s ? validation(s, en) : ''
   function update(a: Scenario, b = project) {
     clear()
+    if (
+      a.guide &&
+      (a.des !== s?.des || a.demandImport !== s?.demandImport) &&
+      scenarioSchema.safeParse(a).success &&
+      !guidedDraft(a)
+    ) {
+      a = { ...a, guide: undefined }
+    }
+    if (lastValid.current && scenarioSchema.safeParse(a).success) a = refreshTrial(lastValid.current, a)
     setProject(snapshot(b, a))
   }
   function add(a: Scenario) {
+    if (full) {
+      fail(t('โครงการนี้มีครบ 500 ทางเลือกแล้ว', 'The project already has 500 scenarios.'))
+      return
+    }
+    const suffix = ' (' + (project.scenarios.length + 1) + ')'
     const next = {
       ...structuredClone(a),
       id: crypto.randomUUID(),
       parentId: s!.id,
-      name: a.id === s?.id ? a.name + ' (' + (project.scenarios.length + 1) + ')' : a.name,
+      name: a.id === s?.id ? a.name.slice(0, 256 - suffix.length) + suffix : a.name,
     }
     open(
       {
@@ -259,8 +398,10 @@ export function App() {
     popup('details')
   }
   function snapshotDetails(step: TraceStep) {
-    if (!run?.des || step.runId !== run.runId) return
-    result({ ...run, trace: [...run.trace.filter((x) => x.stepId !== step.stepId), step] })
+    if (!output?.des || step.runId !== output.runId) return
+    const enriched = { ...output, trace: [...output.trace.filter((x) => x.stepId !== step.stepId), step] }
+    if (preview) experiment.enrich(enriched)
+    else result(enriched)
     inspect(step.stepId)
   }
   function evaluate(c: Criterion, grid?: Grid) {
@@ -283,6 +424,7 @@ export function App() {
   }
   function navigate(v: View) {
     if (!s || !valid || busy) return
+    if (v === 'compare' || v === 'quick') experiment.reset()
     if (v === 'des' || v === 'quick') {
       if (s.mode !== v) {
         const a: Scenario = {
@@ -312,8 +454,23 @@ export function App() {
     quick: t('วิเคราะห์ด้วยสมการ', 'Quick analysis'),
   }
   const period = s ? timeLabel(s, s.des.duration, true) : ''
-  const context: ReportContext | undefined =
-    run && s && run.scenarioId === s.id ? { ...report, run, project, comparison: rows, en } : undefined
+  // A selected event or histogram bin may exist only in the previous simulation.
+  const scope =
+    report.metric &&
+    !output?.trace.some((step) => step.stepId === report.metric || step.metricId === report.metric)
+      ? { ...report, metric: undefined }
+      : report
+  const context: ReportContext | undefined = preview
+    ? {
+        ...scope,
+        run: preview.run,
+        project: previewProject(project, preview.scenario),
+        comparison: [],
+        en,
+      }
+    : run && s && run.scenarioId === s.id
+      ? { ...scope, run, project, comparison: rows, en }
+      : undefined
   const save = () =>
     persist(project)
       .then(() => note(t('บันทึกในเครื่องแล้ว', 'Saved locally')))
@@ -346,7 +503,8 @@ export function App() {
             <button
               key={v}
               data-testid={'nav-' + v}
-              disabled={!s || !valid || !!busy}
+              title={v === 'quick' ? t('ทฤษฎีใช้ข้อมูลแยกจากการจำลอง', 'Theory uses separate inputs') : undefined}
+              disabled={!s || !valid || !!busy || experiment.pending || (v === 'report' && full && !!preview)}
               aria-current={view === v ? 'page' : undefined}
               onClick={() => navigate(v)}
             >
@@ -368,7 +526,7 @@ export function App() {
             title={t('บันทึก', 'Save')}
             aria-label={t('บันทึก', 'Save')}
             data-testid="save"
-            disabled={!valid}
+            disabled={!valid || !!preview}
             onClick={save}
           >
             <Save />
@@ -376,7 +534,7 @@ export function App() {
           {languageButton}
         </div>
       </header>
-      <main>
+      <main className={simple ? 'guided-results' : undefined}>
         {notice && (
           <div role="status" className="toast">
             {notice}
@@ -388,12 +546,16 @@ export function App() {
             <h1>{p.name}</h1>
             <p>
               {t(
-                'เริ่มจากทางเลือกแรก ระบุประตู ช่วงเวลา ปริมาณรถ และที่มาของข้อมูล',
+                'เริ่มจากประตู ช่วงเวลา และจำนวนรถ หรือสร้างทางเลือกเพื่อกำหนดค่าเอง',
                 'Create a scenario and specify the gate, period, demand and sources.',
               )}
             </p>
             <div className="row wrap">
-              <button className="primary" onClick={() => projects('create')}>
+              <button className="primary" onClick={() => begin('append')}>
+                <ListChecks />
+                {t('กรอกทีละขั้น', 'Guided entry')}
+              </button>
+              <button className="outline" onClick={() => projects('create')}>
                 <Plus />
                 {t('สร้างทางเลือก', 'New scenario')}
               </button>
@@ -407,10 +569,12 @@ export function App() {
             <section className="hero spread">
               <div className="context">
                 <div className="crumb row">
-                  <button onClick={() => popup('meta')}>{p.name}</button>
+                  <button disabled={!!preview} onClick={() => popup('meta')}>
+                    {p.name}
+                  </button>
                   <span>/</span>
-                  <button onClick={() => popup('meta')}>
-                    {t('ประตู', 'Gate')} {s.gateId}
+                  <button disabled={!!preview} onClick={() => popup('meta')}>
+                    {gateLabel(s.gateId, en)}
                   </button>
                   <span>/</span>
                   {s.direction === 'in' ? t('ขาเข้า', 'Entry') : t('ขาออก', 'Exit')}
@@ -426,7 +590,7 @@ export function App() {
                         default: t('ค่าเริ่มต้น', 'Default'),
                       }[s.sourceType]}
                 </div>
-                <h1>{title[view]}</h1>
+                <h1>{simple ? t('สรุปผลแถวรถ', 'Queue summary') : title[view]}</h1>
               </div>
               <div className="row toolbar">
                 <div className="row tight">
@@ -468,7 +632,7 @@ export function App() {
                   <button
                     title={t('ทำสำเนาทางเลือก', 'Duplicate scenario')}
                     aria-label={t('ทำสำเนาทางเลือก', 'Duplicate scenario')}
-                    disabled={!valid || !!busy}
+                    disabled={!valid || !!busy || !!preview || full}
                     onClick={() => projects('duplicate')}
                   >
                     <Copy />
@@ -476,6 +640,7 @@ export function App() {
                 </div>
                 <button
                   className="outline period"
+                  disabled={!!preview}
                   title={t('ช่วงเวลาและข้อมูลโครงการ', 'Period and project information')}
                   onClick={() => popup('meta')}
                 >
@@ -512,19 +677,35 @@ export function App() {
                     {t('ส่งออกรายงาน', 'Export report')}
                   </button>
                 ) : view === 'compare' ? (
-                  <button className="primary" disabled={!valid} onClick={() => add(s)}>
+                  <button className="primary" disabled={!valid || full} onClick={() => add(s)}>
                     <Plus />
                     {t('เพิ่มทางเลือก', 'Add alternative')}
                   </button>
+                ) : simple && run?.des ? (
+                  <button
+                    className="primary"
+                    data-testid="edit-guided"
+                    disabled={!!preview}
+                    onClick={() => begin('edit')}
+                  >
+                    <Pencil />
+                    {t('แก้ข้อมูล', 'Edit inputs')}
+                  </button>
                 ) : (
-                  <button className="primary" data-testid="run" disabled={!valid} onClick={() => compute(s)}>
+                  <button
+                    className="primary"
+                    data-testid="run"
+                    disabled={!valid || !!preview}
+                    onClick={() => compute(s)}
+                  >
                     <Play />
                     {view === 'quick' ? t('คำนวณ', 'Calculate') : t('เริ่มจำลอง', 'Run simulation')}
                   </button>
                 )}
-                {view === 'des' && (
+                {view === 'des' && !simple && (
                   <button
                     className="mobile-toggle outline"
+                    disabled={!!preview}
                     aria-expanded={mobile}
                     aria-label={t('ตั้งค่าการจำลอง', 'Simulation settings')}
                     onClick={() => toggle(!mobile)}
@@ -536,31 +717,97 @@ export function App() {
                 )}
               </div>
             </section>
-            {s.sourceType === 'synthetic' && <DemoNotice s={s} en={en} create={() => projects('new')} />}
-            {(issue || error || !valid) && (
+            {s.sourceType === 'synthetic' && (
+              <DemoNotice s={s} resume={!!held} en={en} create={() => begin('new')} />
+            )}
+            {full && (
+              <Warning>
+                {t(
+                  'โครงการนี้มีครบ 500 ทางเลือกแล้ว หากดูผลทดลองอยู่ ให้กลับไปค่าเดิมก่อนส่งออกรายงาน',
+                  'This project has 500 scenarios. Return to the baseline before exporting a report.',
+                )}
+              </Warning>
+            )}
+            {preview && (
+              <TrialActions
+                en={en}
+                scenario={preview.scenario}
+                reset={() => {
+                  experiment.reset()
+                  configure({ summary: true })
+                }}
+                disabled={!!busy || full}
+                save={() => add(preview.scenario)}
+              />
+            )}
+            {simple && shown && (
+              <div className="guide-toolbar">
+                <span>{arrivalDescription(shown, en)}</span>
+                <button
+                  disabled={!!busy || !!preview}
+                  onClick={() => {
+                    setManual(true)
+                    toggle(true)
+                  }}
+                >
+                  <Settings2 />
+                  {t('ตั้งค่าแบบละเอียด', 'Detailed settings')}
+                </button>
+              </div>
+            )}
+            {/* Theory already shows a localized message with the invalid field and its units. */}
+            {(error || (!valid && (view !== 'quick' || !issue))) && (
               <Warning>
                 {issue ||
                   error ||
                   t('ข้อมูลไม่ครบ กรุณาตรวจชื่อโครงการและทางเลือก', 'Check project name and scenario inputs.')}
               </Warning>
             )}
-            <div className={'workspace page-' + view + (mobile ? ' editing' : '')} key={s.id}>
+            <div
+              className={
+                'workspace page-' + view + (mobile ? ' editing' : '') + (simple ? ' guided-mode' : '')
+              }
+              key={s.id}
+            >
               {view === 'des' && (
                 <>
-                  <Inputs
-                    s={s}
-                    change={update}
-                    en={en}
-                    advanced={() => popup('advanced')}
-                    load={() => popup('import')}
-                  />
+                  {!simple && (
+                    <Inputs
+                      previewing={!!preview}
+                      s={s}
+                      change={update}
+                      en={en}
+                      guided={
+                        draft
+                          ? () => {
+                              setManual(false)
+                              toggle(false)
+                              if (!run) begin('edit')
+                            }
+                          : undefined
+                      }
+                      example={usesGateTemplate(s) && !draft ? () => begin('example') : undefined}
+                      run={() => compute(s)}
+                      disabled={!!busy || !valid}
+                      advanced={() => popup('advanced')}
+                      load={() => popup('import')}
+                    />
+                  )}
                   <div className="stack work-stack">
-                    {run?.des ? (
+                    {output?.des && shown ? (
                       <Replay
-                        key={run.runId}
-                        s={s}
-                        r={run.des}
+                        comparisonPanel={experiment.chart}
+                        key={output.runId}
+                        s={shown}
+                        r={output.des}
                         en={en}
+                        onSampling={() => popup('sampling')}
+                        sidePanel={
+                          simple && experiment.panel ? (
+                            <aside className="panel try-rate">{experiment.panel}</aside>
+                          ) : undefined
+                        }
+                        trialPanel={!simple ? experiment.panel : undefined}
                         rerun={(i) => compute(s, i)}
                         inspect={inspect}
                         snapshotDetails={snapshotDetails}
@@ -593,6 +840,8 @@ export function App() {
               {view === 'quick' && (
                 <Quick
                   en={en}
+                  busy={!!busy}
+                  onSimulation={() => navigate('des')}
                   input={s.quick}
                   onChange={(quick) => update({ ...s, quick })}
                   run={() => compute(s)}
@@ -623,7 +872,7 @@ export function App() {
                     ctx={context}
                     config={format}
                     apply={(change, f) => {
-                      configure({ ...report, ...change })
+                      configure({ ...scope, ...change })
                       if (f) fmt(f)
                     }}
                     inspect={inspect}
@@ -642,7 +891,9 @@ export function App() {
         {footer}
       </main>
       {projectDialog}
-      {s && modal === 'advanced' && <Advanced s={s} en={en} change={update} close={close} />}
+      {s && (modal === 'advanced' || modal === 'sampling') && (
+        <Advanced sampling={modal === 'sampling'} s={s} en={en} change={update} close={close} />
+      )}
       {s && modal === 'import' && <DemandImport s={s} en={en} change={update} close={close} />}
       {s && modal === 'meta' && (
         <Metadata
@@ -664,6 +915,10 @@ export function App() {
           row={comparison}
           close={close}
           open={(id) => {
+            if (preview && full) {
+              close()
+              return
+            }
             configure({ metric: id, summary: false })
             tab('report')
             close()

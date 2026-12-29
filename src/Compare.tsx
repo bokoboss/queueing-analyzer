@@ -34,11 +34,12 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
     exceed: t('เวลาล้นมากสุดต่อรอบ', 'Longest total per run'),
     p95: t('P95 ของค่าสูงสุดรายรอบ', 'P95 of run maxima'),
     risk: t('โอกาสล้นต่อรอบ', 'Run risk'),
-    Wq: 'Wq',
-    Lq: 'Lq',
+    Wq: t('เวลารอเฉลี่ย Wq', 'Mean wait Wq'),
+    Lq: t('จำนวนที่รอเฉลี่ย Lq', 'Mean queue Lq'),
   }
   const variables = {
     service: t('เวลาบริการคงที่สูงสุด (s)', 'Max fixed service (s)'),
+    hourly: t('ระบายขั้นต่ำ (คัน/ชม./ช่อง)', 'Min rate (veh/h/lane)'),
     lanes: t('จำนวนช่องน้อยที่สุด', 'Minimum channels'),
     storage: t('ระยะสะสมรถน้อยที่สุด (m)', 'Minimum gross storage (m)'),
     demand: t('ตัวคูณปริมาณรถสูงสุด', 'Maximum demand factor'),
@@ -71,7 +72,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
       Number.isFinite(c.threshold) &&
       c.threshold >= 0 &&
       (c.metric !== 'risk' || c.threshold <= 1))
-  let valid = true
+  let valid = g.variable !== 'hourly' || (g.low >= 3600 / 604800 && g.high <= 3600000)
   try {
     gridValues(g)
   } catch {
@@ -240,6 +241,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                   variable,
                   ...{
                     service: { low: 3, high: 8, increment: 1 },
+                    hourly: { low: 450, high: 1200, increment: 50 },
                     storage: { low: 20, high: 60, increment: 5 },
                     lanes: { low: 1, high: 5, increment: 1 },
                     demand: { low: 0.5, high: 2, increment: 0.25 },
@@ -278,7 +280,14 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
               {t('ตรวจทุกค่า', 'Scan grid')}
             </button>
             {!valid && (
-              <Warning>{t('กำหนด 1–200 จุด ขั้นต้องมากกว่าศูนย์', 'Use 1–200 points and a positive step.')}</Warning>
+              <Warning>
+                {t('กำหนด 1–200 จุด ขั้นต้องมากกว่าศูนย์', 'Use 1–200 points and a positive step.')}
+                {g.variable === 'hourly' &&
+                  t(
+                    ' ตรวจอัตราระบายต่อช่องให้มากกว่า 0 และอยู่ในช่วงที่รองรับ',
+                    ' Check the positive per-lane rate range.',
+                  )}
+              </Warning>
             )}
             <small>
               {t(
@@ -351,7 +360,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                 })}
               </div>
             </section>
-            <section className="card panel">
+            <section className="card panel compare-analysis">
               <div className="spread wrap">
                 <h2>
                   {t('ผลการวิเคราะห์', 'Analysis')} · {rows.length} {t('ทางเลือก', 'alternatives')}
@@ -387,7 +396,14 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                   r.percent,
                   <span className={['exceeds', 'unsupported'].includes(r.assessment) ? 'warn' : ''}>
                     {outcome[r.assessment]}
-                    {r.reason && <small> · {r.reason}</small>}
+                    {r.reason && (
+                      <small>
+                        {r.reason.replace(
+                          'NO_DEMAND',
+                          t('ไม่มีรถหรือผู้มารับบริการให้ประเมิน', 'No demand to assess'),
+                        )}
+                      </small>
+                    )}
                   </span>,
                 ])}
               />
@@ -431,6 +447,11 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                         {t('บันทึกเป็นทางเลือก', 'Save as scenario')}
                       </button>
                     </div>
+                  ) : rows.every((r) => r.reason.includes('NO_DEMAND')) ? (
+                    t(
+                      'ยังเลือกค่าที่ผ่านเกณฑ์ไม่ได้ เพราะไม่มีรถในทุกกรณีที่ทดสอบ โปรดตรวจยอดรถและช่วงเวลา',
+                      'No vehicles in any test. Check the arrival counts and time window before choosing a design.',
+                    )
                   ) : (
                     t('ไม่มีจุดที่ยืนยันว่าผ่านในชุดที่ตรวจ', 'No tested point confirmed to meet the criterion.')
                   )}

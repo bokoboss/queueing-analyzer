@@ -1,4 +1,5 @@
 import { display } from '../trace'
+import { arrivalDescription } from '../guidedScenario'
 import { appliedGrid, optimum } from '../design'
 import { timeLabel, importMatches } from '../domain'
 import { scenarioLabel, rowLabel } from '../scenarioLabel'
@@ -160,7 +161,8 @@ function intro(ctx: ReportContext) {
   const { arrival: a, service, lanes, initialQueue, initial } = s.des
   const duration = seconds(tick(s.des.duration))
   const desc =
-    a.kind === 'platoon'
+    (s.guide && arrivalDescription(s, !!en)) ||
+    (a.kind === 'platoon'
       ? en
         ? 'Groups of ' +
           a.group +
@@ -170,8 +172,9 @@ function intro(ctx: ReportContext) {
           a.spacing +
           ' s spacing within each group.'
         : 'รถเข้ากลุ่มละ ' + a.group + ' คัน ทุก ' + a.cycle + ' วินาที รถในกลุ่มห่างกัน ' + a.spacing + ' วินาที'
-      : (en ? 'Arrival model ' : 'รูปแบบการมาถึง ') + label(a.kind, en)
+      : (en ? 'Arrival model ' : 'รูปแบบการมาถึง ') + label(a.kind, en))
   const base = serviceMoments(service)
+  const rate = base.mean > 0 ? 3600 / base.mean : null
   return [
     en
       ? 'Start ' +
@@ -186,6 +189,7 @@ function intro(ctx: ReportContext) {
         service.kind +
         ' with a base mean of ' +
         show(base.mean, 's') +
+        (rate === null ? '' : ' (' + show(rate, 'veh/h per lane') + ')') +
         '. Initial queue and service positions total ' +
         (initialQueue + initial.length) +
         ' vehicles.'
@@ -201,6 +205,7 @@ function intro(ctx: ReportContext) {
         label(service.kind) +
         ' เฉลี่ย ' +
         show(base.mean, 'วินาทีต่อคัน') +
+        (rate === null ? '' : ' (' + show(rate, 'คัน/ชั่วโมงต่อช่อง') + ')') +
         ' มีรถตั้งต้น ' +
         (initialQueue + initial.length) +
         ' คัน',
@@ -250,6 +255,10 @@ export function interpretation(ctx: ReportContext) {
     run: { des, quick: q },
   } = ctx
   if (q) {
+    if (q.lambda === 0)
+      return en
+        ? 'No arrivals. These values are hypothetical and cannot establish whether the design meets a target.'
+        : 'ยังไม่มีผู้มารับบริการ ค่าที่แสดงเป็นกรณีสมมติ จึงยังประเมินไม่ได้ว่าผ่านเกณฑ์หรือไม่'
     if (!q.stable)
       return en
         ? 'No steady-state mean exists. Use a finite analysis period with an explicit demand pattern.'
@@ -266,6 +275,10 @@ export function interpretation(ctx: ReportContext) {
           : ' ความน่าจะเป็นที่ระบบเต็ม ' + show(q.Pblock) + ' ใช้อธิบายการปฏิเสธผู้มาใหม่')
     )
   }
+  if (!des!.metrics.initial && !des!.metrics.arrivals)
+    return en
+      ? 'No vehicles in this run. Mean wait N/A. Storage adequacy cannot be assessed.'
+      : 'ไม่มีรถในรอบนี้ เวลารอเฉลี่ย N/A จึงยังประเมินความเพียงพอของพื้นที่ไม่ได้'
   const { peakM, peakExcess, episodes, exceed, meanWait, censored } = des!.metrics
   const wait = en ? 'Mean wait ' + show(meanWait, 's') + '. ' : 'เวลารอเฉลี่ย ' + show(meanWait, 'วินาที') + ' '
   const condition =
@@ -890,6 +903,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
     const tested = optimum(comparison, grid.variable)
     const names = {
       service: t('เวลาบริการสูงสุด (วินาที/คัน)', 'Maximum service time (s/veh)'),
+      hourly: t('อัตราระบายขั้นต่ำต่อช่อง (คัน/ชั่วโมง)', 'Minimum service rate per lane (veh/h)'),
       demand: t('ตัวคูณปริมาณรถสูงสุด', 'Maximum demand multiplier'),
       lanes: t('จำนวนช่องต่ำสุด', 'Minimum lane count'),
       storage: t('ระยะสะสมรถตามแบบต่ำสุด (ม.)', 'Minimum specified storage (m)'),

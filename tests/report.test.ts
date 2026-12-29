@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import Papa from 'papaparse'
 import { Workbook } from 'exceljs'
-import { calculate, compare } from '../src/design'
+import { calculate, compare, freshCriterion, decision } from '../src/design'
 import { examples, metrics, parseProject } from '../src/domain'
 import { aiText, chartSvg, createFile, csv, markdown, preview } from '../src/report'
 import { selectedSteps } from '../src/report/types'
@@ -9,6 +9,18 @@ import { registers } from '../src/report/register'
 import { plainEquation } from '../src/report/print'
 
 describe('Reports and reproducible exports', () => {
+  it('keeps a zero-load theory example separate from a passing reviewed criterion', async () => {
+    const project = examples()
+    const s = project.scenarios[0]
+    s.mode = 'quick'
+    s.quick.lambda = 0
+    s.criterion = { ...freshCriterion('Wq'), source: 'Test', status: 'reviewed', threshold: 30 }
+    const run = await calculate(s)
+    expect(decision(s, run, s.criterion)).toBe('insufficient')
+    expect(run.trace.find((x) => x.metricId === 'criterion')?.warnings).toContain('NO_DEMAND')
+    expect(markdown({ project, run })).toContain('ค่าที่แสดงเป็นกรณีสมมติ')
+    expect(markdown({ project, run, en: true })).toContain('No arrivals.')
+  })
   it('C01 follows dependencies from Wq, including the service conversion and waiting probability', async () => {
     const project = examples()
     const s = project.scenarios[0]
@@ -107,6 +119,7 @@ describe('Reports and reproducible exports', () => {
     s.des.arrival.rate = 0
     const run = await calculate(s)
     expect(markdown({ project, run })).toContain('เวลารอเฉลี่ย N/A')
+    expect(markdown({ project, run })).toContain('ยังประเมินความเพียงพอของพื้นที่ไม่ได้')
     s.mode = 'quick'
     s.quick.lambda = 450
     const unstable = await calculate(s)
