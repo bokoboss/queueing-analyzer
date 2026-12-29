@@ -1,8 +1,12 @@
 # R0–R7 implementation log
 
+## Follow-up testing · 29 December 2026
+
+Application revision `972600a2d2a050a5ec2b25cf8410bd64a9c644e8` uses engine 2.0.2 and project schema 2. Decimal tie handling now covers gate allocation, scaled counts, time and geometry. The [verification record](VERIFICATION_REPORT.md) includes 145 tests, 32 Chromium workflows, 432 independent timelines and native Office checks on 16 fixtures plus one separate UI package. Re-import affected source data before replaying older scenarios. Field validation and release approval remain pending.
+
 ## Second independent review · 29 December 2026
 
-Application revision `9da14641a794269463634931c4b6cac9db854139`, engine 2.0.1. See the [item-by-item independent review](INDEPENDENT_REVIEW.md) for effects, corrections and retest evidence. The current run passed 137 Vitest checks, 28 Chromium workflows and independent readback of 15 generated packages and one browser UI sample. The 15 workbooks also passed recalculation from uncached copies. R7 field validation and release approval remain open. No remote changes.
+Application revision `9da14641a794269463634931c4b6cac9db854139`, engine 2.0.1. See the [item-by-item independent review](INDEPENDENT_REVIEW.md) for effects, corrections and retest evidence. That run passed 137 Vitest checks, 28 Chromium workflows and independent readback of 15 generated packages and one browser UI sample. The 15 workbooks also passed recalculation from uncached copies. R7 field validation and release approval remain open. No remote changes.
 
 ## Earlier checkpoints · engine 2.0.0
 

@@ -42,7 +42,7 @@ The Python checks use pypdf, openpyxl and python-docx. Run npm run verify first 
 
 ## Spreadsheet recalculation on Windows
 
-After running the browser export harness, remove only cached formula values from copies of the 15 generated workbooks. The preparation step checks that the answer cell is blank. Use a separate LibreOffice user profile. The final check matches each run ID, formula value and difference cell against the independently checked data.
+After running the browser export harness, remove only cached formula values from copies of the 16 generated workbooks. The preparation step checks that the answer cell is blank. Use a separate LibreOffice user profile. The final check matches each run ID, formula value and difference cell against the independently checked data.
 
 ~~~powershell
 python -B tests/review_exports.py --prepare
@@ -52,6 +52,21 @@ $profile = [uri]::new((Join-Path (Get-Location).Path 'tmp/review-office')).Absol
 & 'C:/Program Files/LibreOffice/program/soffice.com' "-env:UserInstallation=$profile" --headless --convert-to xlsx --outdir $folder.FullName @books
 python -B tests/review_exports.py tmp/office-recalc
 ~~~
+
+## Optional Microsoft Office integration test
+
+Use freshly generated synthetic files from this checkout. Run the commands below from the project directory on a Windows installation with desktop Excel and Word. The script uses separate hidden sessions, disables macros, opens test inputs read-only and skips startup with an error if the selected application is in use. Recalculated files and PDF renders stay in tmp. No existing desktop document is used.
+
+~~~powershell
+python -B tests/review_exports.py --prepare
+./tests/office-desktop.ps1
+python -B tests/review_desktop.py
+python -B tests/review_exports.py --prepare-ui
+./tests/office-desktop.ps1 -UiSample
+python -B tests/review_desktop.py --ui
+~~~
+
+The first pass covers the report fixtures. The second pass uses the full G08 comparison downloaded by the 1440 px browser test. The independent reader checks the recalculated values, formulas and differences, then verifies the run ID, engine version, page number, total pages and field-validation status on each Word-rendered page. Page counts vary by viewer. Visual review is separate.
 
 ## Fonts
 
