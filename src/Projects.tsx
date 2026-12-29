@@ -12,18 +12,21 @@ import {
 import { getPreference, jsonBackup, recent } from './store'
 import { scenarioLabel } from './scenarioLabel'
 import { Dialog, Field, Warning, translate } from './ui'
+import { isFull } from './guided/alternatives'
 
 export function Projects({
   p,
   en,
   close,
   open,
+  guided,
   initial = '',
 }: {
   p: Project | null
   en: boolean
   close: () => void
   open: (p: Project, run?: boolean) => void
+  guided: () => void
   initial?: string
 }) {
   const s = p?.scenarios.find((x) => x.id === p.activeId)
@@ -39,6 +42,7 @@ export function Projects({
       .catch((e) => fail(String(e)))
   }, [])
   const available = !!p && projectSchema.safeParse(p).success
+  const full = !!p && isFull(p)
   function load(v: unknown, imported = false) {
     try {
       const pr = parseProject(v)
@@ -58,6 +62,7 @@ export function Projects({
     if (action === 'copy') open({ ...p, name: title, projectId: crypto.randomUUID(), revision: 1 }, false)
     else if (action === 'rename') open({ ...p, name: title, revision: p.revision + 1 }, false)
     else {
+      if (full) return
       const next: Scenario =
         action === 'duplicate' && s
           ? { ...structuredClone(s), name: title, id: crypto.randomUUID(), parentId: s.id }
@@ -90,6 +95,14 @@ export function Projects({
         )}
       </small>
       {error && <Warning>{error}</Warning>}
+      {full && (
+        <Warning>
+          {t(
+            'โครงการนี้มีครบ 500 ทางเลือกแล้ว สร้างโครงการใหม่เพื่อเพิ่มทางเลือก',
+            'This project has 500 scenarios. Start a new project for additional scenarios.',
+          )}
+        </Warning>
+      )}
       {action ? (
         <form
           onSubmit={(e) => {
@@ -116,8 +129,14 @@ export function Projects({
               {Object.entries(actions).map(([k, v]) => (
                 <button
                   key={k}
-                  disabled={k !== 'new' && (!available || (k === 'duplicate' && !s))}
+                  disabled={
+                    k !== 'new' &&
+                    (!available ||
+                      (k === 'duplicate' && !s) ||
+                      (full && (k === 'create' || k === 'duplicate')))
+                  }
                   onClick={() => {
+                    if (k === 'new') return guided()
                     mode(k)
                     edit(
                       k === 'rename'

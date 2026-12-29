@@ -146,6 +146,7 @@ test('G08 C02 and Ivory views', async ({ page }) => {
   await shot(page, 'English')
   await page.getByTestId('projects').click()
   await page.getByRole('dialog').getByRole('button', { name: 'New project' }).click()
+  await page.getByRole('button', { name: 'Manual project setup' }).click()
   await page.getByRole('dialog').getByLabel('Name').fill('Fresh')
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
   await expect(page.locator('main h1')).toHaveText('Fresh')

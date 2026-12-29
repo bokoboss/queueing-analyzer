@@ -32,6 +32,7 @@ test('Fresh launch is accessible and does not create or calculate a project', as
   await writeFile('output/playwright/axe-Welcome-' + w + '.json', JSON.stringify(audit.violations, null, 2))
   expect(audit.violations.map((v) => v.id)).toEqual([])
   await page.getByTestId('new-project').click()
+  await expect(page.getByTestId('guided-next')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.reload()
   await expect(welcome).toBeVisible()
@@ -67,6 +68,7 @@ test('A new empty project and user-defined G08 stay distinct from sample data ac
     'Try example',
   ])
   await page.getByTestId('new-project').click()
+  await page.getByRole('button', { name: 'Manual project setup' }).click()
   const dialog = page.getByRole('dialog')
   const name = dialog.getByLabel('Name')
   const submit = dialog.getByRole('button', { name: 'Save', exact: true })
@@ -136,6 +138,7 @@ test('Opt-in example explains inputs, labels reports and leads to a clean new pr
   await expect(cover).toContainText(labels[0])
   await expect(cover).toContainText('ข้อมูลตัวอย่าง')
   await banner.getByRole('button').click()
+  await page.getByRole('button', { name: 'ตั้งค่าโครงการเอง' }).click()
   await expect(page.getByRole('dialog').getByLabel('ชื่อ', { exact: true })).toHaveValue('')
 })
 

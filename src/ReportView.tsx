@@ -16,7 +16,7 @@ import {
 import { selectedSteps } from './report/types'
 import { scenarioLabel } from './scenarioLabel'
 import { translate, Option, Select, Dialog, Warning, Table, Pages } from './ui'
-import { type TraceStep } from './trace'
+import { display, type TraceStep } from './trace'
 import type { ComparisonRow } from './domain'
 
 export const formats: Record<Format, string> = {
@@ -47,10 +47,17 @@ export function ReportView({
   const t = translate(!!ctx.en),
     s = ctx.project.scenarios.find((a) => a.id === ctx.run.scenarioId)!
   const titles = sectionTitles(ctx.en),
-    selection = ctx.sections ?? titles.map((_, i) => i + 1)
+    selection = ctx.sections ?? (ctx.summary ? summarySections : titles.map((_, i) => i + 1))
   const parts = useMemo(() => preview(ctx), [ctx])
   const img = useMemo(() => chartSvg(ctx), [ctx])
   const summary = ctx.summary
+  const quickLabels = [
+    t('ภาระงาน ρ', 'Load ρ'),
+    t('รอเฉลี่ย Lq', 'Waiting Lq'),
+    t('รวมเฉลี่ย L', 'In system L'),
+    t('เวลารอ Wq (วิ.)', 'Wait Wq (s)'),
+    t('เวลารวม W (วิ.)', 'Total W (s)'),
+  ]
   return (
     <>
       <aside className="panel controls report-options">
@@ -128,25 +135,41 @@ export function ReportView({
             {p.tables.map((a, i) => (
               <div key={i}>
                 {a.name && <h4>{a.name}</h4>}
-                <Table
-                  head={a.headers}
-                  rows={
-                    p.number === 9
-                      ? a.rows.map(([id, eq]) => [
-                          id,
-                          <span
-                            dangerouslySetInnerHTML={{
-                              __html: katex.renderToString(String(eq), {
-                                trust: false,
-                                strict: 'ignore',
-                                throwOnError: false,
-                              }),
-                            }}
-                          />,
-                        ])
-                      : a.rows
-                  }
-                />
+                {(p.number === 1 || (p.number === 14 && summary)) &&
+                a.rows.length === 1 &&
+                a.headers.length === 5 ? (
+                  <dl className="report-highlights">
+                    {a.headers.map((name, index) => {
+                      const value = a.rows[0][index]
+                      return (
+                        <div key={name}>
+                          <dt>{ctx.run.quick ? quickLabels[index] : name}</dt>
+                          <dd>{typeof value === 'number' ? display(value) : (value ?? '—')}</dd>
+                        </div>
+                      )
+                    })}
+                  </dl>
+                ) : (
+                  <Table
+                    head={a.headers}
+                    rows={
+                      p.number === 9
+                        ? a.rows.map(([id, eq]) => [
+                            id,
+                            <span
+                              dangerouslySetInnerHTML={{
+                                __html: katex.renderToString(String(eq), {
+                                  trust: false,
+                                  strict: 'ignore',
+                                  throwOnError: false,
+                                }),
+                              }}
+                            />,
+                          ])
+                        : a.rows
+                    }
+                  />
+                )}
               </div>
             ))}
             {p.number === (parts.some((a) => a.number === 1) ? 1 : 14) && (

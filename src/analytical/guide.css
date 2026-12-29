@@ -1,0 +1,174 @@
+.q-settings-title {
+  margin-bottom: 14px;
+}
+.q-settings .q-help {
+  color: var(--green);
+  background: #ebf3ec;
+  padding: 10px 12px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 620;
+  text-align: left;
+}
+.q-help svg:last-child {
+  margin-left: auto;
+}
+@media (min-width: 981px) {
+  .q-settings .q-help {
+    width: 100%;
+  }
+}
+.q-calculate {
+  grid-column: 1/-1;
+}
+.q-service-input {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.q-service-input .q-switch button {
+  flex: 1 1 0;
+  padding: 6px 3px;
+  min-height: 38px;
+}
+.quick-controls .q-service-input .field {
+  margin: 10px 0 0;
+}
+.quick-controls .q-service-input .q-hint {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.q-guide fieldset,
+.q-guide legend {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.q-guide legend {
+  font-size: 19px;
+  font-weight: 660;
+  margin-bottom: 6px;
+  outline: none;
+}
+.q-guide .q-step {
+  margin: 3px 0 9px;
+  color: #7c5a25;
+  font-weight: 650;
+  font-size: 14px;
+}
+.q-guide h3 {
+  color: var(--green);
+  margin: 15px 0;
+}
+.q-choices {
+  display: grid;
+  gap: 9px;
+  margin: 11px 0 8px;
+}
+.q-choices label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.q-choices label:hover {
+  border-color: #8fad9e;
+}
+.q-choices label:has(input:checked) {
+  background: #edf4ee;
+  border-color: var(--green);
+}
+.q-choices input {
+  margin: 0;
+  accent-color: var(--green);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.q-guide .actions {
+  justify-content: space-between;
+}
+@media (max-width: 980px) {
+  .q-guide .field input,
+  .q-guide .field select {
+    font-size: 16px;
+  }
+  .q-guide .actions button {
+    min-height: 44px;
+  }
+}
+.q-overview .q-scope {
+  font-size: 14px;
+  color: #795823;
+  font-weight: 640;
+  margin: 0 0 9px;
+}
+.q-overview .q-reading {
+  font-size: clamp(20px, 1.75vw, 26px);
+  overflow-wrap: anywhere;
+}
+.q-overview .q-explanation {
+  color: var(--muted);
+  margin: 7px 0;
+  line-height: 1.65;
+}
+.q-overview .q-message {
+  margin: 9px 0;
+  padding: 11px 15px;
+  border-radius: 9px;
+  color: #8b401d;
+  background: #faede1;
+}
+.q-overview .q-highlights {
+  margin: 17px 0 14px;
+}
+.q-overview details {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.q-overview summary {
+  color: var(--green);
+  font-size: 14px;
+  padding: 12px 0;
+}
+.q-overview details:last-child:not([open]) summary {
+  padding-bottom: 0;
+}
+.q-overview .q-rates {
+  margin: 0 0 8px;
+}
+.q-overview .q-source {
+  margin: 6px 0 13px;
+}
+.q-overview .q-method {
+  margin: 0;
+}
+.quick-results:focus {
+  outline: none;
+}
+.quick-results {
+  scroll-margin-top: 16px;
+}
+@media (min-width: 691px) and (max-width: 980px) {
+  .q-service-input {
+    padding-top: 0;
+    border: 0;
+    margin: 7px 0;
+  }
+}
+@media (max-width: 420px) {
+  .q-guide .actions button {
+    font-size: 14px;
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .q-guide .actions {
+    gap: 7px;
+  }
+}

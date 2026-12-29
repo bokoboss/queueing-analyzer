@@ -52,9 +52,9 @@ export function guess(h: string[]): Mapping {
   return {
     gate: match(/^(gate|gateid|ประตู)$/i),
     direction: match(/^(direction|ทิศทาง)$/i),
-    start: match(/^(start|start_s|arrival|arrival_s|timestamp|เริ่ม)$/i),
-    end: match(/^(end|end_s|สิ้นสุด)$/i),
-    value: match(/^(count_veh|rate_veh_h|count|rate|จำนวน)$/i),
+    start: match(/^(start|start_s|arrival|arrival_s|timestamp|เริ่ม|เริ่มต้น|เวลาเริ่ม|เวลามาถึง|เวลาเข้า)$/i),
+    end: match(/^(end|end_s|สิ้นสุด|เวลาสิ้นสุด|จบ)$/i),
+    value: match(/^(count_veh|rate_veh_h|count|rate|จำนวน|จำนวนรถ|จำนวนรถ\s*\(คัน\))$/i),
     classId: match(/^(class|classid|class_id|ประเภทรถ)$/i),
   }
 }

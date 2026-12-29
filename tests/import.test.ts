@@ -7,6 +7,13 @@ const s = scenario('Importer', true)
 const raw = 'direction,start,end,count_veh\nin,17:00,17:30,7\nin,17:30,18:00,3'
 const map = guess(sheet(raw).headers)
 describe('Import totals', () => {
+  it('accepts the Thai interval and timestamp headings used by guided entry', () => {
+    const table = 'เวลาเริ่ม,เวลาสิ้นสุด,จำนวนรถ\n17:00,17:30,12\n17:30,18:00,9'
+    const totals = periods(table, guess(sheet(table).headers), s, 'constant', 'count')
+    expect(totals.groups.get('A / in')).toBe(21)
+    const timed = 'เวลามาถึง\n17:00:05\n17:00:07'
+    expect(periods(timed, guess(sheet(timed).headers), s, 'observed', 'count').arrival.times).toEqual([5, 7])
+  })
   it('allocates a whole count once to one gate per vehicle with deterministic ties', () => {
     const a = periods(raw, map, s, 'fixed', 'count', 'A=50,B=50')
     const b = periods(raw, map, { ...s, gateId: 'B' }, 'fixed', 'count', 'A=50,B=50')

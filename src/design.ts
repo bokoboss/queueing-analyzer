@@ -15,8 +15,9 @@ import { step } from './trace'
 import { stochastic } from './des/random'
 import { seconds, tick } from './des/clock'
 import { roundProduct } from './decimal'
+import { validService } from './serviceRate'
 
-export type Variable = 'storage' | 'lanes' | 'service' | 'demand'
+export type Variable = 'storage' | 'lanes' | 'service' | 'hourly' | 'demand'
 export interface Grid {
   variable: Variable
   low: number
@@ -38,13 +39,14 @@ export function vary(s: Scenario, variable: Variable, v: number): Scenario {
   if (s.mode !== 'des') throw Error('GRID_REQUIRES_DES')
   const d = structuredClone(s.des),
     a = d.arrival
-  if (variable === 'service') {
+  if (variable === 'service' || variable === 'hourly') {
+    if (variable === 'hourly' && !validService(3600 / v)) throw new RangeError('SERVICE_RATE_RANGE')
     if (
       d.laneSpecs.some((l) => l.service || Object.keys(l.byClass ?? {}).length) ||
       d.classes.some((c) => c.service)
     )
       throw Error('SERVICE_OVERRIDES')
-    d.service = { ...d.service, kind: 'constant', mean: v }
+    d.service = { ...d.service, kind: 'constant', mean: variable === 'hourly' ? 3600 / v : v }
   } else if (variable === 'demand') {
     // Demand variable is a multiplier. Count cells are rounded individually once.
     if (a.kind === 'observed') throw Error('OBSERVED_FIXED')
@@ -66,6 +68,22 @@ export function vary(s: Scenario, variable: Variable, v: number): Scenario {
   } else d.lanes = v
   return {
     ...s,
+    ...(s.guide
+      ? {
+          guide:
+            variable === 'demand' || (variable === 'lanes' && v > 4)
+              ? undefined
+              : {
+                  ...s.guide,
+                  unit:
+                    variable === 'hourly'
+                      ? ('hourly' as const)
+                      : variable === 'service'
+                        ? ('seconds' as const)
+                        : s.guide.unit,
+                },
+        }
+      : {}),
     id: s.id + '-' + variable + '-' + v,
     name: variable + ' · ' + v,
     parentId: s.id,
@@ -124,6 +142,14 @@ export function resultMetric(r: Run, c: Criterion) {
           : null
   return { metric: m, value, unit, ci }
 }
+// A zero peak without any traffic does not demonstrate that a design can meet a limit.
+export function noDemand(r: Run) {
+  if (r.quick) return r.quick.lambda === 0
+  const d = r.des
+  return (
+    !!d && !d.metrics.initial && d.summaries.every((row) => !row.arrivals && !row.peakN && !row.departures)
+  )
+}
 export function decision(s: Scenario, r: Run, c: Criterion) {
   const { metric, value, ci } = resultMetric(r, c)
   if (c.metric === 'none') return 'unrated'
@@ -134,6 +160,7 @@ export function decision(s: Scenario, r: Run, c: Criterion) {
   const assessed = assess(c, value, ci)
   if (
     assessed === 'insufficient' ||
+    noDemand(r) ||
     r.des?.summaries.some((a) => a.censored > 0) ||
     (t?.random && (t.runs < s.des.minRuns || (['risk', 'meanWait', 'p95'].includes(metric) && !ci)))
   )
@@ -183,6 +210,7 @@ export async function calculate(
     const rule = ci ? 'U_{0.95}' : 'x_{\\mathrm{design}}'
     const basis = ci ? '95% CI [' + ci.join(', ') + '] · upper = ' + ci[1] : 'x = ' + (value ?? 'N/A')
     const warnings = [...(r.des?.warnings ?? r.quick?.warnings ?? [])]
+    if (noDemand(r)) warnings.push('NO_DEMAND')
     if (!c.source.trim()) warnings.push('MISSING_CRITERION_SOURCE')
     r.trace.push(
       step(
@@ -235,7 +263,7 @@ export async function calculate(
 }
 export function optimum(rows: ComparisonRow[], variable: Variable) {
   const qualified = rows.filter((r) => r.testValue != null && r.assessment === 'pass')
-  const direction = variable === 'storage' || variable === 'lanes' ? 1 : -1
+  const direction = variable === 'storage' || variable === 'lanes' || variable === 'hourly' ? 1 : -1
   return qualified.sort((a, b) => direction * (a.testValue! - b.testValue!))[0]
 }
 
@@ -441,6 +469,7 @@ export async function compare(
           ].includes(code) ||
           (code === 'RISK_PRECISION_UNMET' && criterion.metric === 'risk'),
       )
+      if (noDemand(r)) flags.push('NO_DEMAND')
       rows.push({
         runId: r.runId,
         inputHash: r.inputHash,

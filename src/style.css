@@ -765,6 +765,79 @@ tbody tr:hover {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.report-highlights {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: #f6f6ef;
+  border-block: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.report-highlights > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+}
+.report-highlights dt {
+  font-size: 14px;
+  color: #465a51;
+}
+.report-highlights dd {
+  margin: 0;
+  font-weight: 650;
+  color: var(--green);
+  font-size: 18px;
+}
+@media (max-width: 760px) {
+  .report-highlights {
+    grid-template-columns: 1fr;
+  }
+  .report-highlights > div {
+    flex-direction: row;
+    align-items: baseline;
+    padding: 6px 12px;
+    gap: 16px;
+  }
+  .report-highlights > div + div {
+    border-top: 1px solid var(--border);
+  }
+  .report-highlights dd {
+    font-size: 16px;
+    text-align: right;
+  }
+}
+.compare-analysis th,
+.compare-analysis td {
+  padding-inline: 9px;
+}
+.compare-analysis th,
+.compare-analysis td:last-child,
+.compare-analysis td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compare-analysis td:last-child {
+  min-width: 120px;
+  max-width: 210px;
+}
+.compare-analysis td:first-child {
+  min-width: 124px;
+}
+.compare-analysis td small {
+  display: block;
+  line-height: 1.5;
+}
+.compare-analysis th {
+  min-width: 56px;
+  overflow-wrap: normal;
+}
+.compare-analysis th:nth-last-child(4) {
+  min-width: 100px;
+}
+.compare-analysis th:nth-last-child(2),
+.compare-analysis th:nth-last-child(3) {
+  min-width: 42px;
+}
 dialog {
   border: 1px solid var(--line);
   border-radius: 16px;

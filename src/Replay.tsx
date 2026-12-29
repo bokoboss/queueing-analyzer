@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, memo, type ReactNode } from 'react'
 import {
   Maximize2,
   Minimize2,
@@ -9,22 +9,24 @@ import {
   ZoomIn,
   ZoomOut,
   TriangleAlert,
-  Timer,
-  Car,
-  Ruler,
-  Clock3,
+  RotateCcw,
+  ChartLine,
+  ChevronsRight,
+  Rows3,
   Calculator,
 } from 'lucide-react'
 import { timeLabel, type Scenario } from './domain'
 import { seconds, tick } from './des/clock'
 import type { DesResult, HistoryRow } from './des/types'
-import { translate, Table, Pages, Warning, type Translate } from './ui'
+import { translate, Table, Pages, type Translate } from './ui'
 import { paint, vehiclesAt } from './plan'
 import { scenarioLabel } from './scenarioLabel'
 import { snapshotStep, distributionStep } from './des'
 import type { TraceStep } from './trace'
 import { Charts } from './Charts'
 import { display } from './trace'
+import { ResultSummary, PeakExplanation } from './ResultSummary'
+import './replay.css'
 
 function warningText(key: string, t: Translate) {
   const message: Record<string, string> = {
@@ -34,13 +36,25 @@ function warningText(key: string, t: Translate) {
     ),
     NO_ELIGIBLE_LANE: t('รถบางประเภทไม่มีช่องที่ใช้ได้', 'No eligible channel for one or more classes'),
     CLOSED_LANE_HOLD: t('มีรถรอช่องเปิด', 'Some vehicles held for reopening'),
-    CENSORED: t('ยังมีรถค้างเมื่อสิ้นการติดตาม', 'Unfinished vehicles at follow-up limit'),
-    FINITE_LOSS_SYSTEM: t('ระบบจำกัดความจุ ตรวจจำนวนรถที่ถูกปฏิเสธ', 'Finite capacity, review rejected vehicles'),
+    CENSORED: t(
+      'ยังมีรถค้างเมื่อสิ้นการติดตาม ลองเพิ่มเวลาติดตามรถ',
+      'Some vehicles remained at the follow-up limit. Try a longer follow-up.',
+    ),
+    FINITE_LOSS_SYSTEM: t(
+      'เมื่อเต็ม รถที่มาเพิ่มจะเข้าไม่ได้และจะไม่ถูกนับในแถว',
+      'Arrivals turned away when full are excluded from queue length.',
+    ),
     NO_WAIT_SAMPLE: t('ไม่มีข้อมูลเวลารอครบถ้วน', 'No complete wait sample'),
     PILOT_ONLY: t('รอบนำร่อง ยังไม่ใช่ผลยืนยัน', 'Pilot runs only'),
     BELOW_MINIMUM_REPLICATIONS: t('จำนวนรอบต่ำกว่าขั้นต่ำที่กำหนด', 'Below specified minimum replications'),
-    SPARSE_UPPER_TAIL: t('จำนวนรอบน้อยสำหรับประมาณค่าส่วนปลาย', 'Sparse upper tail'),
-    RISK_PRECISION_UNMET: t('ยังไม่ถึงความแม่นยำที่ระบุ', 'Risk precision unmet'),
+    SPARSE_UPPER_TAIL: t(
+      'จำนวนรอบยังน้อยสำหรับประเมินเหตุการณ์ที่เกิดไม่บ่อย',
+      'Too few runs for a reliable estimate of rare events.',
+    ),
+    RISK_PRECISION_UNMET: t(
+      'ยังประเมินโอกาสล้นได้ไม่แม่นยำตามเป้าหมาย',
+      'Overflow risk has not reached the requested precision.',
+    ),
     DETERMINISTIC_REPEATS: t(
       'ทำซ้ำกรณีคงที่ไม่เพิ่มหลักฐานทางสถิติ',
       'Deterministic repeats add no statistical information',
@@ -67,8 +81,111 @@ interface Props {
   inspect: (id: string) => void
   rerun: (i: number) => void
   snapshotDetails: (h: TraceStep) => void
+  sidePanel?: ReactNode
+  comparisonPanel?: ReactNode
+  trialPanel?: ReactNode
+  onSampling?: () => void
 }
-export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
+
+const Overview = memo(function Overview({
+  r,
+  s,
+  en,
+  inspect,
+  rerun,
+  onSampling,
+}: Omit<Props, 'snapshotDetails'>) {
+  const t = translate(en)
+  const st = r.statistics
+  const warnings = r.warnings.filter((key) => key !== 'NO_WAIT_SAMPLE' || r.metrics.arrivals > 0)
+  return (
+    <>
+      {(st.random || warnings.length > 0) && (
+        <section
+          className={'result-notes notice' + (warnings.length ? ' warn' : '')}
+          aria-label={t('ข้อควรรู้เกี่ยวกับผล', 'Interpreting the results')}
+        >
+          <div>
+            {st.random && (
+              <button onClick={() => inspect('risk')}>
+                {warnings.length > 0 && t('ผลเบื้องต้น · ', 'Preliminary · ')}
+                {t('พบแถวล้น ', 'Overflow in ')}
+                {display(st.hits)}
+                {t(' จาก ', ' of ')}
+                {display(st.runs)}
+                {t(' รอบสุ่ม', ' random runs')}
+              </button>
+            )}
+            {warnings.length > 0 && (
+              <p role="alert">
+                {st.runs > 1 && t('ข้อสังเกตจากทุกรอบ · ', 'Warnings across all runs · ')}
+                {warnings
+                  .map(
+                    (key) =>
+                      warningText(key, t) +
+                      (key === 'BELOW_MINIMUM_REPLICATIONS'
+                        ? ' (' + display(s.des.minRuns) + t(' รอบ)', ' runs)')
+                        : ''),
+                  )
+                  .join(' · ')}
+              </p>
+            )}
+          </div>
+          {st.random && onSampling && (
+            <button className="outline" onClick={onSampling}>
+              {t('ตั้งค่าการสุ่ม', 'Sampling settings')}
+            </button>
+          )}
+        </section>
+      )}
+      {r.summaries.length > 1 && (
+        <div className="panel sample-select spread">
+          <strong>
+            {t('ผลและผังของรอบที่', 'Results and plan for run')} {r.replication}
+          </strong>
+          <select
+            aria-label={t('เลือกรอบจำลอง', 'Replication')}
+            value={r.replication}
+            onChange={(e) => rerun(+e.target.value)}
+          >
+            {[...r.summaries]
+              .sort((a, b) => b.peakM - a.peakM)
+              .map((a, k) => (
+                <option key={a.replication} value={a.replication}>
+                  #{k + 1} · {display(a.peakM)} m · {t('รอบ', 'Run')} {a.replication} · seed {a.seed}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
+      <ResultSummary s={s} r={r} en={en} inspect={inspect} />
+    </>
+  )
+})
+
+// Mount charts at their visible size. Do not render the full ledger during ordinary playback.
+function Disclosure({ title, children }: { title: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="panel replay-extra" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && children}
+    </details>
+  )
+}
+
+export function Replay({
+  r,
+  s,
+  en,
+  inspect,
+  rerun,
+  snapshotDetails,
+  sidePanel,
+  comparisonPanel,
+  trialPanel,
+  onSampling,
+}: Props) {
   const m = r.metrics,
     d = s.des,
     t = translate(en)
@@ -80,6 +197,30 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
     [pan, move] = useState(0),
     [animate, motion] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!expanded) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      enlarge(false)
+      expandButton.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [expanded])
+  const explanation = useRef<HTMLDetailsElement>(null)
+  const instantId = useId()
+  const showResult = useCallback(
+    (id: string) => {
+      play(false)
+      const target = explanation.current
+      if (id !== 'peakM' || !target) return inspect(id)
+      target.open = true
+      target.querySelector('summary')?.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'nearest' })
+    },
+    [inspect],
+  )
   const history = r.history,
     i = locate(history, time),
     row = history[i],
@@ -90,6 +231,10 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
   const seek = (value: number) => {
     play(false)
     set(Math.min(end, Math.max(0, value)))
+  }
+  const showSnapshot = () => {
+    play(false)
+    snapshotDetails(snapshotStep(d, r, row))
   }
   useEffect(() => {
     if (!playing) return
@@ -130,266 +275,292 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [row, list, d, s.gateId, m.peakM, en, zoom, pan, playing, animate, speed, time, i, history])
-  const cards = [
-    { icon: Car, label: t('รถเข้าตลอดช่วง', 'Arrivals'), n: m.arrivals, unit: t('คัน', 'veh'), id: 'arrivals' },
-    { icon: Timer, label: t('เวลารอเฉลี่ย', 'Mean wait'), n: m.meanWait, unit: t('วินาที', 's'), id: 'meanWait' },
-    { icon: Ruler, label: t('ระยะสูงสุด', 'Peak length'), n: m.peakM, unit: t('เมตร', 'm'), id: 'peakM' },
-    {
-      icon: Clock3,
-      label: t('เกินพื้นที่รวม', 'Time over storage'),
-      n: m.exceed / 60,
-      unit: t('นาที', 'min'),
-      id: 'exceedMinutes',
-    },
-  ]
+  const empty = !m.initial && !m.arrivals
+  const atPeak = time === m.peakTime
+  const charts = (
+    <Charts
+      point={(kind, index) => {
+        play(false)
+        snapshotDetails(distributionStep(r, kind, index))
+      }}
+      r={r}
+      s={s}
+      en={en}
+      time={time}
+      seek={seek}
+      inspect={(id) => (id === 'snapshot' ? showSnapshot() : showResult(id))}
+    />
+  )
   return (
     <>
-      {r.summaries.length > 1 && (
-        <div className="panel sample-select spread">
-          <strong>
-            {t('รอบที่แสดง', 'Selected run')} · {r.replication}
-          </strong>
-          <select aria-label="Replication" value={r.replication} onChange={(e) => rerun(+e.target.value)}>
-            {[...r.summaries]
-              .sort((a, b) => b.peakM - a.peakM)
-              .map((a, k) => (
-                <option key={a.replication} value={a.replication}>
-                  #{k + 1} · {display(a.peakM)} m · {t('รอบ', 'Run')} {a.replication} · seed {a.seed}
+      <Overview r={r} s={s} en={en} inspect={showResult} rerun={rerun} onSampling={onSampling} />
+      {comparisonPanel}
+      <div className={sidePanel && !empty ? 'replay-pair' : 'replay-single'}>
+        <section className={'panel scene' + (expanded ? ' expanded' : '')}>
+          <div className="scene-top spread">
+            <div className="row">
+              <h2>
+                {atPeak && !empty
+                  ? t('ตอนแถวยาวที่สุด', 'Longest queue')
+                  : t('ภาพ ณ เวลาที่เลือก', 'Selected instant')}
+              </h2>
+            </div>
+            <div className="row tight">
+              {row.excess > 0 ? (
+                <button className="alert" onClick={showSnapshot}>
+                  <TriangleAlert />
+                  {t('เกินพื้นที่ ', 'Overflow ')}
+                  {row.overflow} {t('คัน', 'veh')}
+                </button>
+              ) : (
+                <small>
+                  {!row.n
+                    ? t('ไม่มีรถ', 'No vehicles')
+                    : row.lanes.some((l) => l.x > 0 && l.x === l.storage)
+                      ? t('เต็มพอดี', 'At limit')
+                      : t('อยู่ในพื้นที่', 'Within storage')}
+                </small>
+              )}
+              <button
+                className="zoom"
+                aria-label="Zoom out"
+                disabled={zoom === 1}
+                onClick={() => {
+                  scale(Math.max(1, zoom / 1.5))
+                  move(0)
+                }}
+              >
+                <ZoomOut />
+              </button>
+              <button
+                className="zoom"
+                aria-label="Zoom in"
+                disabled={zoom >= 10}
+                onClick={() => scale(zoom * 1.5)}
+              >
+                <ZoomIn />
+              </button>
+              <button
+                ref={expandButton}
+                aria-label="Expand"
+                aria-pressed={expanded}
+                onClick={() => enlarge(!expanded)}
+              >
+                {expanded ? <Minimize2 /> : <Maximize2 />}
+              </button>
+            </div>
+          </div>
+          <div className="plan-scroll">
+            <canvas
+              role="img"
+              aria-describedby={instantId}
+              aria-label={'Q ' + row.q + ' · N ' + row.n + ' · X ' + row.x + ' m'}
+              ref={canvas}
+              style={{
+                height:
+                  Math.max(expanded ? 480 : 0, row.lanes.length > 1 ? 184 + row.lanes.length * 85 : 0) ||
+                  undefined,
+                touchAction: zoom === 1 ? 'pan-y' : 'none',
+                cursor: zoom > 1 ? 'grab' : 'default',
+              }}
+              onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={(e) => {
+                if (zoom > 1 && e.currentTarget.hasPointerCapture(e.pointerId))
+                  move((v) =>
+                    Math.max(
+                      -e.currentTarget.offsetWidth * 0.55,
+                      Math.min(v + e.movementX, e.currentTarget.offsetWidth * zoom * 0.8),
+                    ),
+                  )
+              }}
+            />
+          </div>
+          <div className="player row tight">
+            <button
+              aria-label={playing ? 'Pause' : 'Play'}
+              onClick={() => {
+                if (time === end) set(0)
+                play(!playing)
+              }}
+            >
+              {playing ? <Pause /> : <Play />}
+            </button>
+            <button
+              aria-label="Previous event"
+              disabled={time === 0}
+              onClick={() => seek(time > row.time ? row.time : history[Math.max(i - 1, 0)].time)}
+            >
+              <StepBack />
+            </button>
+            <button
+              aria-label="Next event"
+              disabled={i >= history.length - 1}
+              onClick={() => seek(history[Math.min(i + 1, history.length - 1)].time)}
+            >
+              <StepForward />
+            </button>
+            <time>{timeLabel(s, shownTime)}</time>
+            <input
+              aria-label={t('เวลาเล่น', 'Playback time')}
+              aria-valuetext={timeLabel(s, shownTime)}
+              type="range"
+              min="0"
+              max={end}
+              step=".001"
+              value={time}
+              onChange={(e) => seek(+e.target.value)}
+            />
+            <span className="endtime">{timeLabel(s, end)}</span>
+            <select aria-label={t('ความเร็ว', 'Speed')} value={speed} onChange={(e) => rate(+e.target.value)}>
+              {[1, 5, 10, 60].map((x) => (
+                <option key={x} value={x}>
+                  {x}×
                 </option>
               ))}
-          </select>
-        </div>
-      )}
-      {r.warnings.some((x) =>
-        ['CENSORED', 'SPLIT_BLOCKING_OUT_OF_SCOPE', 'NO_ELIGIBLE_LANE', 'FINITE_LOSS_SYSTEM'].includes(x),
-      ) && <Warning>{r.warnings.map((k) => warningText(k, t)).join(' · ')}</Warning>}
-      <section
-        className={'panel scene' + (expanded ? ' expanded' : '')}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') enlarge(false)
-        }}
-      >
-        <div className="scene-top spread">
-          <div className="row">
-            <h2>{s.direction === 'in' ? t('ผังทางเข้า', 'Entry plan') : t('ผังทางออก', 'Exit plan')}</h2>
-            <small>
-              {t('ภาพ ณ วินาทีที่ ', 'Snapshot · s ')}
-              {display(shownTime)}
-            </small>
+            </select>
           </div>
-          <div className="row tight">
-            {row.excess > 0 ? (
-              <button className="alert" onClick={() => inspect('peakExcess')}>
-                <TriangleAlert />
-                {t('เกินพื้นที่ ', 'Overflow ')}
-                {row.overflow} {t('คัน', 'veh')}
+          <div className="replay-instant">
+            <span id={instantId}>
+              {t('รอ ', 'Waiting ')}
+              <b>
+                {display(row.q)}
+                {t(' คัน', '')}
+              </b>
+              {t(' · ที่จุดบริการ ', ' · At gate ')}
+              <b>
+                {row.busy}
+                {t(' คัน', '')}
+              </b>
+              {' · '}
+              {row.lanes.length > 1 ? t('แถวยาวสุด ', 'Longest ') : t('ใช้ระยะ ', 'Length ')}
+              <b>
+                {display(row.x, 6)}
+                {t(' ม.', ' m')}
+              </b>
+            </span>
+            {!empty && (
+              <button onClick={() => seek(m.peakTime)} disabled={atPeak}>
+                <RotateCcw />
+                {t('จุดยาวสุด', 'Jump to peak')}
               </button>
-            ) : (
-              <small>
-                {row.lanes.some((l) => l.x > 0 && l.x === l.storage)
-                  ? t('เต็มพอดี', 'At limit')
-                  : t('อยู่ในพื้นที่', 'Within storage')}
-              </small>
             )}
-            <button
-              className="zoom"
-              aria-label="Zoom out"
-              disabled={zoom === 1}
-              onClick={() => {
-                scale(Math.max(1, zoom / 1.5))
-                move(0)
-              }}
-            >
-              <ZoomOut />
-            </button>
-            <button
-              className="zoom"
-              aria-label="Zoom in"
-              disabled={zoom >= 10}
-              onClick={() => scale(zoom * 1.5)}
-            >
-              <ZoomIn />
-            </button>
-            <button aria-label="Expand" onClick={() => enlarge(!expanded)}>
-              {expanded ? <Minimize2 /> : <Maximize2 />}
-            </button>
           </div>
-        </div>
-        <div className="plan-scroll">
-          <canvas
-            aria-label={'Q ' + row.q + ' · N ' + row.n + ' · X ' + row.x + ' m'}
-            ref={canvas}
-            style={{
-              height:
-                Math.max(expanded ? 480 : 0, row.lanes.length > 1 ? 184 + row.lanes.length * 85 : 0) ||
-                undefined,
-              touchAction: zoom === 1 ? 'pan-y' : 'none',
-              cursor: zoom > 1 ? 'grab' : 'default',
-            }}
-            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-            onPointerMove={(e) => {
-              if (zoom > 1 && e.currentTarget.hasPointerCapture(e.pointerId))
-                move((v) =>
-                  Math.max(
-                    -e.currentTarget.offsetWidth * 0.55,
-                    Math.min(v + e.movementX, e.currentTarget.offsetWidth * zoom * 0.8),
-                  ),
-                )
-            }}
-          />
-        </div>
-        <div className="player row tight">
-          <button
-            aria-label={playing ? 'Pause' : 'Play'}
-            onClick={() => {
-              if (time === end) set(0)
-              play(!playing)
-            }}
-          >
-            {playing ? <Pause /> : <Play />}
-          </button>
-          <button
-            aria-label="Previous event"
-            disabled={i === 0 && time === 0}
-            onClick={() => seek(time > row.time ? row.time : history[Math.max(i - 1, 0)].time)}
-          >
-            <StepBack />
-          </button>
-          <button
-            aria-label="Next event"
-            disabled={i >= history.length - 1}
-            onClick={() => seek(history[Math.min(i + 1, history.length - 1)].time)}
-          >
-            <StepForward />
-          </button>
-          <time>{timeLabel(s, shownTime)}</time>
-          <input
-            aria-label={t('เวลาเล่น', 'Playback time')}
-            type="range"
-            min="0"
-            max={end}
-            step=".001"
-            value={time}
-            onChange={(e) => seek(+e.target.value)}
-          />
-          <span className="endtime">{timeLabel(s, end)}</span>
-          <select aria-label={t('ความเร็ว', 'Speed')} value={speed} onChange={(e) => rate(+e.target.value)}>
-            {[1, 5, 10, 60].map((x) => (
-              <option key={x} value={x}>
-                {x}×
-              </option>
-            ))}
-          </select>
-        </div>
-      </section>
-      {time >= seconds(tick(d.duration)) && (
-        <small role="status">
-          {t(
-            'แสดงสถานะหลังสิ้นช่วงวัดผล ตัวชี้วัดคงค่าของช่วงวัด',
-            'Replay is in follow-up. Metrics cover the measurement window.',
+          {time >= seconds(tick(d.duration)) && (
+            <small role="status" className="replay-follow-up">
+              {t(
+                'แสดงสถานะหลังสิ้นช่วงวัดผล ตัวชี้วัดคงค่าของช่วงวัด',
+                'Replay is in follow-up. Metrics cover the measurement window.',
+              )}
+            </small>
           )}
-        </small>
+        </section>
+        {!empty && sidePanel}
+      </div>
+      {!empty && !sidePanel && trialPanel && (
+        <details className="panel replay-extra replay-trial">
+          <summary>
+            <ChevronsRight />
+            {t('ลองเปลี่ยนอัตราระบายรถ', 'Try a different service rate')}
+          </summary>
+          <div className="replay-extra-body">{trialPanel}</div>
+        </details>
       )}
-      <section className="panel stats" aria-label={t('ผลตลอดช่วงวัด', 'Measurement period')}>
-        {cards.map(({ icon: Icon, label, n, unit, id }) => (
-          <button key={id} data-testid={'metric-' + id} onClick={() => inspect(id)}>
-            <span>
-              <Icon />
-              {label}
-            </span>
-            <span>
-              <strong className={id === 'exceedMinutes' && m.exceed > 0 ? 'warn' : ''}>{display(n)}</strong>
-              {unit}
-            </span>
-          </button>
-        ))}
-      </section>
-      <Charts
-        point={(kind, index) => {
-          play(false)
-          snapshotDetails(distributionStep(r, kind, index))
-        }}
-        r={r}
+      <PeakExplanation
         s={s}
-        en={en}
-        time={time}
-        seek={seek}
-        inspect={(id) => {
-          play(false)
-          if (id === 'snapshot') snapshotDetails(snapshotStep(d, r, row))
-          else inspect(id)
-        }}
-      />
-      <section className="card panel snapshot">
-        <div className="spread wrap">
-          <h2>
-            {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, shownTime)}
-          </h2>
-          <div className="row wrap">
-            <button
-              onClick={() => {
-                play(false)
-                snapshotDetails(snapshotStep(d, r, row))
-              }}
-            >
-              <Calculator />
-              {t('ที่มาของค่า', 'State details')}
-            </button>
-            {m.spill.first != null && (
-              <button onClick={() => seek(m.spill.first!)}>{t('ล้นครั้งแรก', 'First overflow')}</button>
-            )}
-            {m.peakExcessTime != null && (
-              <button onClick={() => seek(m.peakExcessTime!)}>{t('ล้นรุนแรงที่สุด', 'Worst spill')}</button>
-            )}
-            <button onClick={() => seek(m.peakTime)}>{t('ระยะสูงสุด', 'Peak')}</button>
-            <label className="check">
-              <input type="checkbox" checked={animate} onChange={(e) => motion(e.target.checked)} />
-              {t('เคลื่อนไหว', 'Animate')}
-            </label>
-          </div>
-        </div>
-        <Table
-          head={[
-            t('เข้า', 'In'),
-            t('ออก', 'Out'),
-            t('รอ', 'Waiting'),
-            t('รับบริการ', 'Service'),
-            'N',
-            'X (m)',
-            t('เกิน (ม.)', 'Excess (m)'),
-            t('รอนอกพื้นที่', 'Upstream'),
-            t('ปฏิเสธ', 'Rejected'),
-          ]}
-          rows={[
-            [
-              row.arrivals,
-              row.departures,
-              row.q,
-              row.busy,
-              row.n,
-              row.x,
-              row.excess,
-              row.upstream,
-              row.rejected,
-            ],
-          ]}
-        />
-        <small>
-          {t(
-            'ภาพสัญลักษณ์ตามบัญชีเหตุการณ์ ไม่จำลองความเร็วรถ · ลากเพื่อเลื่อนหลังขยาย',
-            'Symbolic occupancy, no vehicle dynamics. Drag to pan when zoomed.',
-          )}
-        </small>
-      </section>
-      <Ledger
-        snapshotDetails={snapshotDetails}
         r={r}
-        s={s}
         en={en}
+        peak={history[locate(history, m.peakTime)]}
         inspect={inspect}
-        row={row}
-        rerun={rerun}
+        section={explanation}
       />
+      {sidePanel || empty ? (
+        <Disclosure
+          title={
+            <>
+              <ChartLine />
+              {t('ดูกราฟแถวรถและเวลารอ', 'Queue and wait charts')}
+            </>
+          }
+        >
+          {charts}
+        </Disclosure>
+      ) : (
+        charts
+      )}
+      <Disclosure
+        title={
+          <>
+            <Rows3 />
+            {t('ตรวจสอบเหตุการณ์ ตาราง และวิธีคำนวณ', 'Events, data tables and calculations')}
+          </>
+        }
+      >
+        <section className="card panel snapshot">
+          <div className="spread wrap">
+            <h2>
+              {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, shownTime)}
+            </h2>
+            <div className="row wrap">
+              <button onClick={showSnapshot}>
+                <Calculator />
+                {t('ที่มาของค่า', 'State details')}
+              </button>
+              {m.spill.first != null && (
+                <button onClick={() => seek(m.spill.first!)}>{t('ล้นครั้งแรก', 'First overflow')}</button>
+              )}
+              {m.peakExcessTime != null && (
+                <button onClick={() => seek(m.peakExcessTime!)}>{t('ล้นรุนแรงที่สุด', 'Worst spill')}</button>
+              )}
+              <button onClick={() => seek(m.peakTime)}>{t('ระยะสูงสุด', 'Peak')}</button>
+              <label className="check">
+                <input type="checkbox" checked={animate} onChange={(e) => motion(e.target.checked)} />
+                {t('เคลื่อนไหว', 'Animate')}
+              </label>
+            </div>
+          </div>
+          <Table
+            head={[
+              t('เข้า', 'In'),
+              t('ออก', 'Out'),
+              t('รอ', 'Waiting'),
+              t('รับบริการ', 'Service'),
+              'N',
+              'X (m)',
+              t('เกิน (ม.)', 'Excess (m)'),
+              t('รอนอกพื้นที่', 'Upstream'),
+              t('ปฏิเสธ', 'Rejected'),
+            ]}
+            rows={[
+              [
+                row.arrivals,
+                row.departures,
+                row.q,
+                row.busy,
+                row.n,
+                row.x,
+                row.excess,
+                row.upstream,
+                row.rejected,
+              ],
+            ]}
+          />
+          <small>
+            {t(
+              'ภาพสัญลักษณ์ตามบัญชีเหตุการณ์ ไม่จำลองความเร็วรถ · ลากเพื่อเลื่อนหลังขยาย',
+              'Symbolic occupancy, no vehicle dynamics. Drag to pan when zoomed.',
+            )}
+          </small>
+        </section>
+        <Ledger
+          snapshotDetails={snapshotDetails}
+          r={r}
+          s={s}
+          en={en}
+          inspect={inspect}
+          row={row}
+          rerun={rerun}
+        />
+      </Disclosure>
     </>
   )
 }
@@ -424,7 +595,6 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
           {t('วิธีคำนวณ', 'Calculation details')}
         </button>
       </div>
-      {r.warnings.length > 0 && <Warning>{r.warnings.map((k) => warningText(k, t)).join(' · ')}</Warning>}
       <div className="tabs">
         {tabs.map((n, i) => (
           <button key={i} className={tab === i ? 'active' : ''} onClick={() => select(i)}>

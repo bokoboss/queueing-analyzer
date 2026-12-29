@@ -1,19 +1,37 @@
-.quick-controls {
-  align-self: start;
+.q-settings .quick-controls {
+  padding: 0;
 }
 .q-toggle {
   display: none;
 }
 @media (max-width: 980px) {
-  .page-quick .q-toggle {
-    display: inline-flex;
-    justify-self: start;
+  .q-settings[data-collapsed='true'] {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
   }
-  .page-quick .q-toggle[aria-expanded='false'] + .quick-controls {
+  .q-settings[data-collapsed='true'] .q-settings-title,
+  .q-settings[data-collapsed='true'] .quick-controls {
     display: none;
   }
+  .q-settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .q-settings-actions button {
+    flex: 1 0 auto;
+    gap: 7px;
+    max-width: 100%;
+  }
+  .page-quick .q-toggle {
+    display: inline-flex;
+    padding-inline: 10px;
+    font-size: 14px;
+  }
 }
-.quick-controls > .spread,
+.q-settings-title,
 .q-examples {
   padding-bottom: 16px;
   border-bottom: 1px solid #dcded4;
@@ -300,9 +318,6 @@
   .q-percentiles {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .quick-controls {
-    order: 0;
   }
   .q-highlights strong {
     font-size: 32px;

@@ -34,8 +34,8 @@ export function Welcome({ en, create, load, demo }: WelcomeProps) {
         <h1>{t('วิเคราะห์แถวคอย', 'Queue analysis')}</h1>
         <p>
           {t(
-            'ประเมินเวลารอและระยะสะสมรถบริเวณทางเข้าออกโครงการ',
-            'Estimate waiting times and storage needs at site entrances and exits.',
+            'ดูว่าแถวรถจะยาวแค่ไหน ใช้ยอดรถ เวลาผ่านประตู และระยะที่มี กรอกทีละขั้นได้เลย',
+            'Check how far the queue may reach. Start with a vehicle count, service time or rate, and available space.',
           )}
         </p>
         <button className="primary" data-testid="new-project" onClick={create}>
@@ -74,7 +74,12 @@ export function Welcome({ en, create, load, demo }: WelcomeProps) {
   )
 }
 
-export function DemoNotice({ s, en, create }: Pick<WelcomeProps, 'en' | 'create'> & { s: Scenario }) {
+export function DemoNotice({
+  s,
+  en,
+  create,
+  resume,
+}: Pick<WelcomeProps, 'en' | 'create'> & { s: Scenario; resume?: boolean }) {
   const t = translate(en)
   const gateExample = usesGateTemplate(s) && s.mode === 'des'
   return (
@@ -92,8 +97,14 @@ export function DemoNotice({ s, en, create }: Pick<WelcomeProps, 'en' | 'create'
         )}
       </div>
       <button onClick={create}>
-        <Plus />
-        {t('เริ่มโครงการใหม่', 'New project')}
+        {resume ? (
+          t('กลับไปข้อมูลของฉัน', 'Back to my inputs')
+        ) : (
+          <>
+            <Plus />
+            {t('เริ่มโครงการใหม่', 'New project')}
+          </>
+        )}
       </button>
     </aside>
   )

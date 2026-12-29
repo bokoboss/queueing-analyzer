@@ -1,4 +1,5 @@
 import type { ComparisonRow, Scenario } from './domain'
+import { display } from './trace'
 
 // The stored case names are part of the version 2 project format and input hash.
 const gateNames = new Map([
@@ -32,7 +33,10 @@ export function scenarioLabel(s: Scenario, en = false) {
   ) {
     return role
   }
-  return role + (en ? ' — ' + service.mean + ' s/vehicle' : ' — บริการ ' + service.mean + ' วินาที/คัน')
+  return (
+    role +
+    (en ? ' — ' + display(service.mean) + ' s/vehicle' : ' — บริการ ' + display(service.mean) + ' วินาที/คัน')
+  )
 }
 
 export function rowLabel(row: Pick<ComparisonRow, 'name' | 'scenario'>, en = false) {
