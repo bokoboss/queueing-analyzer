@@ -30,6 +30,10 @@ Inspect files named `<state>-<width>.png`. The states are Workbench, Alternative
 - Intentional differences include the project and active case controls, step-back and zoom buttons, an hour-long playback scrubber, evidence links, the explicit criterion source and independent confirmation, and the additional report scope selector. No assumed approval rule is selected on opening.
 - The reference report illustrates a single page. Actual report pages can grow with the trace and ledger. Selected PDF and LibreOffice-rendered pages were checked for Thai vowels and tone marks, units, formula indices, table headings, trace IDs and page numbers. Long technical keys may wrap in narrow print columns.
 
+## Follow-up review for engine 2.0.1
+
+The 390 px English simulation controls previously overlapped the end of the measurement period. The settings toggle now participates in the wrapping toolbar. The UI regression compares the actual button rectangles, including the two-lane screenshot. The analytical workflow opens the state table and inspects the N = 2 calculation separately from the upper-tail controls. All four browser widths passed. The selected seven axe scans returned empty violation arrays. The printed G08 chart also retains a dashed reference line against the stepped curve in grayscale.
+
 ## Findings and retest
 
 | Severity | Earlier issue | Resolution and evidence |

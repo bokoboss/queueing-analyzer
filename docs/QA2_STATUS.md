@@ -1,4 +1,11 @@
 # R0–R7 implementation log
+
+## Second independent review · 29 December 2026
+
+Application revision `9da14641a794269463634931c4b6cac9db854139`, engine 2.0.1. See the [item-by-item independent review](INDEPENDENT_REVIEW.md) for effects, corrections and retest evidence. The current run passed 137 Vitest checks, 28 Chromium workflows and independent readback of 15 generated packages and one browser UI sample. The 15 workbooks also passed recalculation from uncached copies. R7 field validation and release approval remain open. No remote changes.
+
+## Earlier checkpoints · engine 2.0.0
+
 Baseline ffafbb7936c005032907b8a3a5148424c30694ff. R0 done. Code preserved, original smoke and reference Python checks passed. See EXISTING_APPLICATION_AUDIT.md. Pinned npm dependencies installed. Standalone static Vite build selected. R1–3 engines under parallel development. R4–7 pending integration and actual acceptance evidence. No changes to Pages or remote. FIELD VALIDATION PENDING.
 
 R1 analytical implementation under src/analytical. Independent high-precision oracle and 49 checks passed on first integration including A01–04 and C01. R2/R3 contracts in place. R4 project storage, import and drawing in progress. R5 design grid enumerates each candidate and records an explicit outcome even on an invalid input. Browser and report checks pending.

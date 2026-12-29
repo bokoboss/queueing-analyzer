@@ -1,6 +1,8 @@
 # Queueing Analyzer 2.0 · verification record
 
-Local Windows run on 29 December 2026. Application revision **7404266c9ad2b7125392bb171c8bc54769db496a** on `codex/queueing-analyzer-v2`. The final documentation checkpoint follows that application revision. Baseline `ffafbb7936c005032907b8a3a5148424c30694ff`. No deployment, tagging or change to the remote branch.
+Local Windows run on 29 December 2026. Application revision **9da14641a794269463634931c4b6cac9db854139** on `codex/queueing-analyzer-v2`. The final documentation checkpoint follows that application revision. Baseline `ffafbb7936c005032907b8a3a5148424c30694ff`. No deployment, tagging or change to the remote branch.
+
+The [independent review](INDEPENDENT_REVIEW.md) records the findings against the QA2 Master Brief and the 2.0.1 corrections. The review started at `6ec85c746097d7519c14e0907c2c792e165a8b78`. The earlier local sample with run ID `645918e78575-1-860a3116` is retained in `output/baseline-6ec85c7/samples` separately from the retest.
 
 ## Scope and decisions
 
@@ -10,9 +12,9 @@ Local Windows run on 29 December 2026. Application revision **7404266c9ad2b71253
 | Numerical | Independent Python, event-by-event timelines, hand calculations, probability sums | Passed the defined cases |
 | Statistical | Prespecified S01, identical timestamp fixtures and independent streams | Passed the specified tolerances |
 | Interface | Chromium at four viewport sizes, keyboard checks, seven automated accessibility scans and image review | Passed for exercised paths. See [visual review](../design-qa.md) |
-| Report readback | Seven browser-generated ZIP variants and one full UI package, plus direct downloads | Values, run identities, checksums, rows and representative rendered pages checked |
+| Report readback | Fifteen browser-generated ZIP variants and one full UI package, plus direct downloads | Values, run identities, checksums, rows and representative rendered pages checked |
 | Field validation | No as-built geometry, headways, detector data or independent observation days supplied | **FIELD VALIDATION PENDING** |
-| Release | No sign-off or production deployment request | Pending independent review |
+| Release | No sign-off or production deployment request | Pending field evidence and release approval |
 
 ## Reproduce
 
@@ -25,6 +27,9 @@ npm run verify
 npm run test:reports
 python -B tests/verify_reference.py --with-qa2
 python -B tests/report_inspect.py
+python -B tests/review_exports.py
+python -B tests/review_ui.py
+node tests/analytical-benchmark.mjs
 ~~~
 
 Omit the `--with-qa2` option on machines without the original private handoff. Only run that option against the trusted local reference scripts. It checks the 18 supplied hashes, executes the two supplied Python programs and compares their outputs with the independent fixtures. All 18 matched. The complete output of check.py matched golden.json. No file in the handoff was rewritten. The analytical and DES tests also run from the versioned numerical fixtures without that directory.
@@ -33,15 +38,16 @@ The clean install used the lockfile and the installed ExcelJS dependency overrid
 
 ## Automated results
 
-The last `npm run verify` exited successfully. Vitest passed **102 / 102** in eight files in 6.54 s. Playwright passed **28 / 28** in about one minute with two workers across 1920 × 1080, 1440 × 900, 1366 × 768 and 390 × 844. Zero failed or skipped in either suite. Timings depend on hardware and process load.
+The last `npm run verify` exited successfully. Vitest passed **137 / 137** in twelve files in 6.83 s. Playwright passed **28 / 28** in 53.2 s with two workers across 1920 × 1080, 1440 × 900, 1366 × 768 and 390 × 844. Zero failed or skipped in either suite. Timings depend on hardware and process load.
 
 | Suite | Passed | Coverage |
 |---|---:|---|
-| Analytical | 49 | Existing model parity, stability, independent grids, probabilities, finite capacity, sensitivity, C01 |
-| DES | 34 | D01–02, G08–03, S01, C02, random draws, worker reproducibility, state conservation, interruptions, eligibility, geometry, quarter hours, selected distribution entries |
-| Design | 5 | Enumeration, overrides, unavailable answers, zero denominators, thresholds, interval overlap, independent confirmation |
+| Analytical | 60 | Existing model parity, stability, independent grids, probabilities, finite capacity, sensitivity, C01 |
+| DES | 43 | D01–02, G08–03, S01, C02, random draws, worker reproducibility, state conservation, interruptions, eligibility, geometry, quarter hours, selected distribution entries |
+| Design | 12 | Enumeration, overrides, unavailable answers, zero denominators, thresholds, interval overlap, independent confirmation |
 | Import and examples | 5 | Gate allocations, totals, carry across midnight, invalid or duplicated splits, both JSON projects |
 | Report | 9 | Dependencies and scope, numerical agreement, escaping, privacy, stale inputs and file creation |
+| Additional import and export review | 8 | Civil dates, allocation, measurement cohort, alternate limits, redaction, matched confirmation, stale comparisons, equation grouping and chart scope |
 
 For performance context see the separate recorded [analytical benchmarks](ANALYTICAL.md) and [DES protocol](DES.md). The performance exercise is not a browser memory guarantee. Only the selected replication stores its detailed ledger in memory. Large export files, repeated trials and long traces remain subject to local resources.
 
@@ -82,9 +88,15 @@ The fixed-count random-arrival case differs from G08. Identical timestamps in 10
 
 ## Delivered samples
 
-The UI sample in `output/samples` has run ID `645918e78575-1-860a3116`. Its full JSON hash of scenario inputs, file checksums and counts are in `verification.json`. Fresh runs generate new IDs and timestamps. The full Thai report covers 23 sections on 104 PDF pages, with a four-page summary in each language. The DOCX contains 30 tables and rendered as 86 pages on this installation. The workbook has 33 sheets. Recalculation in LibreOffice gave zero differences for vehicle balance, mean wait and total elapsed exceedance. There were 300 vehicle rows, 900 events, 541 history records including the terminal record, 30 episodes, 104 calculation steps and four alternatives. The ZIP manifest covers 44 files, including the local method documentation and schema. The PNG is 2750 × 880 pixels. The SVG was parsed as XML.
+The UI sample in `output/samples` has run ID `f35fb4cc8525-1-eade13e4`. Its full JSON hash of scenario inputs, file checksums and counts are in `verification.json`. Fresh runs generate new IDs and timestamps. The full Thai report covers 23 sections on 104 PDF pages, with four-page summaries in both Thai and English. The DOCX contains 30 tables and rendered as 87 pages on this installation. The workbook has 33 sheets. The G08 fixture workbook returned matching balance, mean wait, total exceedance, peak length and arrivals when LibreOffice recalculated a copy with the cached values removed. There were 300 vehicle rows, 900 events, 541 history records including the terminal record, 30 episodes, 104 calculation steps and four alternatives. The ZIP manifest covers 44 files, including the local method documentation and schema. The PNG is 2750 × 880 pixels. The SVG was parsed as XML.
 
-Browser downloads and independent readback covered G08, A01, fixed service, an unstable case, zero demand, a seeded case and a design grid under `output/report-checks`. Inspection included PDF text and run IDs on every page, DOCX tables and header, XLSX types and formulas, Markdown and AI text, CSV lengths, JSON replay, chart formats and archive hashes. Representative pages were inspected visually. Other Word, Excel, browser and printer combinations can paginate differently. For long tables use the full archived CSV and JSON data as described in [report limits](REPORT.md).
+Browser downloads and independent readback covered G08, A01 and its fixed service variant, A02, A03, unstable and decimal-critical cases, zero demand, a seeded run, a deterministic grid, warm-up with rejection, incomplete follow-up, unequal lane limits, imported demand and pilot/confirmation under `output/report-checks`. Inspection included PDF text and run IDs on every page, DOCX tables and header, XLSX types and formulas, Markdown and AI text, CSV lengths, JSON replay, chart formats and archive hashes. Representative pages were inspected visually. Other Word, Excel, browser and printer combinations can paginate differently. For long tables use the full archived CSV and JSON data as described in [report limits](REPORT.md).
+
+## Independent file arithmetic
+
+[Export checks](../tests/review_exports.py) reconstruct measurement counts, duration-weighted means and quantiles, union intervals, cohort waiting times and replication risk from CSV columns. Separate fractions provide a small-system analytical reference. The program checks JSON, XLSX, trace IDs, units and baseline links. All 15 workbooks were also recalculated in LibreOffice using [the cache removal procedure](REPORT.md). [UI readback](../tests/review_ui.py) reconciles the browser ZIP and standalone files, checks the fresh replay and writes verification.json only after successful checks.
+
+The revised analytical benchmark used 100 timed repetitions of all 29 cases on a Windows x64 Core Ultra 9 275HX with 31.43 GiB RAM. Median batch time was 20.07 ms and P95 was 21.20 ms. Peak process RSS was 103.84 MiB. For K = 100,000 the median was 10.64 ms across 20 samples and P95 was 12.30 ms. Cumulative peak RSS was 209.97 MiB. A separate S01 retest measured 5.31 s for the 10,000-replication comparison, with test process peak RSS of 423,976 KiB.
 
 ## Remaining work
 

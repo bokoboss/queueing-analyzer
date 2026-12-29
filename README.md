@@ -4,6 +4,8 @@
 
 **สถานะการใช้ผล** ผ่านการทดสอบซอฟต์แวร์และกรณีอ้างอิงตาม [รายงานการตรวจสอบ](docs/VERIFICATION_REPORT.md) ยังไม่มีการสอบเทียบกับพื้นที่จริงหรือการอนุมัติออกรุ่น ใช้เป็นเครื่องมือวิเคราะห์ที่ต้องมีวิศวกรทบทวน ผลตัวอย่างเป็นข้อมูลสังเคราะห์ทั้งหมด
 
+**ผลตรวจอิสระรอบสอง** รุ่นเครื่องคำนวณ 2.0.1 แก้การตัดสินที่ความจุพอดี การนับรถข้ามช่วง การเลือกช่อง การยืนยันทางเลือก และข้อมูลที่ใช้ตรวจรายงาน โปรดเปิดโครงการเก่าแล้วคำนวณใหม่ อ่าน [ผลตรวจเทียบ Master Brief ทีละข้อ](docs/INDEPENDENT_REVIEW.md) และ [วิธีตรวจไฟล์](docs/REPORT.md)
+
 ## เปิดบน Windows
 
 1. ใช้ Node.js 24 พร้อม npm รุ่นที่ทดสอบคือ Node.js 24.14.0 กับ npm 11.14.1
@@ -55,6 +57,8 @@ Python ใช้สำหรับตรวจอิสระเท่านั�
 python -m pip install numpy pypdf openpyxl python-docx
 python -B tests/analytical_oracle.py --check
 python -B tests/report_inspect.py
+python -B tests/review_exports.py
+python -B tests/review_ui.py
 ~~~
 
 ดูวิธีใช้ชุดอ้างอิงส่วนตัวเพิ่มเติมใน [รายงานตรวจสอบ](docs/VERIFICATION_REPORT.md) ไฟล์ที่สร้างในเครื่องอยู่ใน `output/playwright`, `output/samples` และ `output/report-checks` ชุด ZIP เก็บตารางฉบับเต็มพร้อม manifest ข้อมูลดิบ ไฟล์โครงการ และรายงานทั่วไปอาจมีข้อมูลส่วนบุคคล
