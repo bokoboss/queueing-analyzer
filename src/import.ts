@@ -1,4 +1,5 @@
 import Papa from 'papaparse'
+import { decimal } from './decimal'
 import type { DemandImportRecord, Scenario } from './domain'
 import { seconds, tick } from './des/arrivals'
 import type { Period } from './des/types'
@@ -73,17 +74,29 @@ export function shares(text: string, target: string) {
   if (Math.abs(entries.reduce((a, b) => a + b.weight, 0) - 100) > 1e-8) throw Error('SHARES_SUM_100')
   return entries
 }
-function allocate(entries: ReturnType<typeof shares>, value: number, unit: Period['unit']) {
-  const total = entries.reduce((sum, p) => sum + p.weight, 0)
-  const allocations = entries.map(({ gate, weight }) => {
-    const exact = (value * weight) / total
-    return { gate, value: unit === 'count' ? Math.floor(exact) : exact, remainder: exact - Math.floor(exact) }
-  })
-  if (unit === 'count') {
-    const left = value - allocations.reduce((sum, p) => sum + p.value, 0)
-    for (const p of [...allocations].sort((a, b) => b.remainder - a.remainder).slice(0, left)) p.value++
+function allocator(entries: ReturnType<typeof shares>, unit: Period['unit']) {
+  if (unit === 'rate') {
+    const total = entries.reduce((sum, p) => sum + p.weight, 0)
+    return (value: number) => entries.map(({ gate, weight }) => ({ gate, value: (value * weight) / total }))
   }
-  return allocations
+  // Decimal denominators are powers of ten. Align the weights once per import,
+  // then rank integer remainders. The stable sort keeps the declared gate order.
+  const ratios = entries.map(({ weight }) => decimal(weight))
+  const scale = ratios.reduce((max, { d }) => (d > max ? d : max), 1n)
+  const weights = ratios.map(({ n, d }) => n * (scale / d))
+  const total = weights.reduce((sum, w) => sum + w, 0n)
+  return (value: number) => {
+    const allocations = entries.map(({ gate }, i) => {
+      const numerator = BigInt(value) * weights[i]
+      return { gate, value: Number(numerator / total), remainder: numerator % total }
+    })
+    const left = value - allocations.reduce((sum, p) => sum + p.value, 0)
+    const ranked = [...allocations].sort((a, b) =>
+      a.remainder === b.remainder ? 0 : a.remainder > b.remainder ? -1 : 1,
+    )
+    for (const p of ranked.slice(0, left)) p.value++
+    return allocations
+  }
 }
 export function periods(
   raw: string,
@@ -110,6 +123,7 @@ export function periods(
   }
   const weights = shares(split, s.gateId)
   if (weights.length && (map.gate || kind === 'observed')) throw Error('ALREADY_ASSIGNED')
+  const allocate = weights.length ? allocator(weights, unit) : null
   const { headers, data } = sheet(raw)
   const get = (r: string[], key: keyof Mapping) => r[headers.indexOf(map[key])]?.trim() ?? ''
   const demand: Period[] = [],
@@ -206,7 +220,7 @@ export function periods(
     )
       fail(map.value)
     if (value > 1e6) fail('MAX_1000000')
-    const entries = weights.length ? allocate(weights, value, unit) : [{ gate, value }]
+    const entries = allocate ? allocate(value) : [{ gate, value }]
     for (const part of entries) {
       const label = part.gate + ' / ' + dir
       groups.set(

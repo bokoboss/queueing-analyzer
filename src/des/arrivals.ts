@@ -54,7 +54,7 @@ export function arrivals(input: DesInput, seed: number): ArrivalItem[] {
     } else if (p.unit === 'rate') {
       for (let i = 0; i < expected; i++) emit((first + i * 3600000) / p.value)
     } else {
-      for (let i = 0; i < expected; i++) emit(length * (p.kind === 'fixed' ? random() : i / expected))
+      for (let i = 0; i < expected; i++) emit(p.kind === 'fixed' ? length * random() : (length * i) / expected)
     }
   }
 
@@ -96,7 +96,7 @@ export function arrivals(input: DesInput, seed: number): ArrivalItem[] {
     if (start < 0 && a.rate > 0) {
       for (let i = 1; i * 3600000 <= -start * a.rate; i++)
         add({
-          t: -Math.round((i * 3600000) / a.rate),
+          t: Math.round((-i * 3600000) / a.rate),
           initial: false,
         })
     }

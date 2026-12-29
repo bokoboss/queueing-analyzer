@@ -1,4 +1,5 @@
 import type { Vehicle } from './types'
+import { roundProduct } from '../decimal'
 
 // Heap for changing service/availability events. A sorted demand stream is merged
 // with the heap in the simulation loop. Position 0 is the next event.
@@ -50,7 +51,7 @@ export class Agenda {
 // A queue is an ordered tree, so a long spillback does not trigger a full scan
 // at every arrival. Distances are integer micrometres. Each node carries its
 // subtree's length, demand for work and mask of eligible lanes.
-export const um = (m: number) => Math.round(m * 1e6)
+export const um = (m: number) => roundProduct(m, 1e6)
 export const metres = (x: number) => x / 1e6
 
 export interface Eligibility {

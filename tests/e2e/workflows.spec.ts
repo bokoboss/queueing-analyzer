@@ -111,6 +111,43 @@ test('R4 paste, XLSX, channel interruptions, cancellation and recovery', async (
   await page.getByTestId('scenario').selectOption({ label: 'G04' })
   await expect(active(page)).toHaveText('36')
 })
+test('R4 decimal gate tie agrees with the displayed peak, ledger and exported workbook', async ({
+  page,
+}, info) => {
+  await page.getByLabel('Service time', { exact: true }).fill('2')
+  await button(page, 'Import demand').click()
+  await page.getByLabel('Paste', { exact: true }).fill('start,end,count_veh\n0,60,125\n60,3600,0')
+  await dialog(page).getByLabel('Arrival rule').selectOption('constant')
+  await dialog(page)
+    .getByLabel(/Gate split/)
+    .fill('A=35.6,B=64.4')
+  await expect(dialog(page).getByRole('row').filter({ hasText: 'A / in' })).toContainText('45')
+  await expect(dialog(page).getByRole('row').filter({ hasText: 'B / in' })).toContainText('80')
+  await button(page, 'Apply data').click()
+  await page.getByTestId('run').click()
+  await expect(active(page)).toHaveText('96')
+  await expect(page.getByTestId('metric-arrivals').locator('strong')).toHaveText('45')
+  await expect(page.getByTestId('metric-meanWait').locator('strong')).toHaveText('14.667')
+  await page.getByTestId('nav-report').click()
+  await page.getByTestId('open-export').click()
+  const download = page.waitForEvent('download')
+  await page.getByTestId('export-xlsx').click()
+  const file = info.outputPath('allocation.xlsx')
+  await (await download).saveAs(file)
+  const wb = new Excel.Workbook()
+  await wb.xlsx.readFile(file)
+  const ledger = wb.getWorksheet('Vehicle Records')!
+  expect(ledger.rowCount).toBe(46)
+  expect(wb.getWorksheet('Imported Demand')!.getCell('I2').value).toBe(45)
+  const results = new Map()
+  wb.getWorksheet('Simulation Results')!.eachRow((row) =>
+    results.set(row.getCell(1).value, row.getCell(2).value),
+  )
+  expect(results.get('arrivals')).toBe(45)
+  expect(results.get('peakM')).toBe(96)
+  expect(results.get('sumWait')).toBe(660)
+  expect(results.get('meanWait')).toBeCloseTo(660 / 45, 10)
+})
 test('R5 design grid, no feasible answer, saved option', async ({ page }) => {
   await page.getByTestId('nav-compare').click()
   await expect(page.locator('.barrow')).toHaveCount(4)

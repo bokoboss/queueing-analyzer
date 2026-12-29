@@ -16,6 +16,7 @@ import {
   Calculator,
 } from 'lucide-react'
 import { timeLabel, type Scenario } from './domain'
+import { seconds, tick } from './des/clock'
 import type { DesResult, HistoryRow } from './des/types'
 import { translate, Table, Pages, Warning, type Translate } from './ui'
 import { paint, vehiclesAt } from './plan'
@@ -82,6 +83,8 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
     i = locate(history, time),
     row = history[i],
     end = history.at(-1)!.time
+  // The displayed instant must never precede the event already visible in the replay.
+  const shownTime = Math.max(row.time, seconds(Math.floor(time * 1000)))
   const list = useMemo(() => vehiclesAt(row, r.vehicles, d), [row, r, d])
   const seek = (value: number) => {
     play(false)
@@ -170,7 +173,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
             <h2>{s.direction === 'in' ? t('ผังทางเข้า', 'Entry plan') : t('ผังทางออก', 'Exit plan')}</h2>
             <small>
               {t('ภาพ ณ วินาทีที่ ', 'Snapshot · s ')}
-              {display(Math.floor(time * 1000) / 1000)}
+              {display(shownTime)}
             </small>
           </div>
           <div className="row tight">
@@ -258,7 +261,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
           >
             <StepForward />
           </button>
-          <time>{timeLabel(s, Math.floor(time * 1000) / 1000)}</time>
+          <time>{timeLabel(s, shownTime)}</time>
           <input
             aria-label={t('เวลาเล่น', 'Playback time')}
             type="range"
@@ -278,7 +281,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
           </select>
         </div>
       </section>
-      {time >= Math.round(d.duration * 1000) / 1000 && (
+      {time >= seconds(tick(d.duration)) && (
         <small role="status">
           {t(
             'แสดงสถานะหลังสิ้นช่วงวัดผล ตัวชี้วัดคงค่าของช่วงวัด',
@@ -319,7 +322,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
       <section className="card panel snapshot">
         <div className="spread wrap">
           <h2>
-            {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, Math.floor(time * 1000) / 1000)}
+            {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, shownTime)}
           </h2>
           <div className="row wrap">
             <button

@@ -1,14 +1,5 @@
 import type { QuickInput } from './schema'
-
-// The JSON decimal is the input contract. Comparing binary64 products directly
-// would certify 0.3 < 3 × 0.1, or change the answer when splitting that stream.
-function decimal(value: number) {
-  const [s, exponent] = value.toString().split('e')
-  const [whole, fraction = ''] = s.split('.')
-  const power = Number(exponent ?? 0) - fraction.length
-  const digits = BigInt(whole + fraction)
-  return power >= 0 ? { n: digits * 10n ** BigInt(power), d: 1n } : { n: digits, d: 10n ** BigInt(-power) }
-}
+import { decimal } from '../decimal'
 
 // Preserve cancellation in the input integers before converting the difference
 // to a floating-point rate. No BigInts escape the engine into the project JSON.

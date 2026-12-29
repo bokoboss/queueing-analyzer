@@ -14,6 +14,7 @@ import {
 import { step } from './trace'
 import { stochastic } from './des/random'
 import { seconds, tick } from './des/clock'
+import { roundProduct } from './decimal'
 
 export type Variable = 'storage' | 'lanes' | 'service' | 'demand'
 export interface Grid {
@@ -47,16 +48,16 @@ export function vary(s: Scenario, variable: Variable, v: number): Scenario {
   } else if (variable === 'demand') {
     // Demand variable is a multiplier. Count cells are rounded individually once.
     if (a.kind === 'observed') throw Error('OBSERVED_FIXED')
-    if (a.kind === 'fixed') a.count = Math.round(a.count * v)
+    if (a.kind === 'fixed') a.count = roundProduct(v, a.count)
     if (a.kind === 'poisson' || a.kind === 'constant') a.rate *= v
     if (a.kind === 'profile')
       a.periods = a.periods.map((p) => ({
         ...p,
-        value: p.unit === 'count' ? Math.round(p.value * v) : p.value * v,
+        value: p.unit === 'count' ? roundProduct(v, p.value) : p.value * v,
       }))
     if (a.kind === 'platoon') {
       if (a.periods.length) throw Error('PLATOON_TOTALS_LOCKED')
-      a.group = Math.round(a.group * v)
+      a.group = roundProduct(v, a.group)
       a.backgroundRate *= v
     }
   } else if (variable === 'storage') {

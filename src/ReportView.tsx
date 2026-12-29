@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { seconds, tick } from './des/clock'
 import { Calculator, Clipboard, Download, SlidersHorizontal } from 'lucide-react'
 import katex from 'katex'
 import {
@@ -346,7 +347,7 @@ export function Details({
             ' · ' +
             s.des.lanes +
             ' · [0, ' +
-            Math.round(s.des.duration * 1000) / 1000 +
+            seconds(tick(s.des.duration)) +
             ') s'
           : s.quick.model}{' '}
         · {s.sourceType} · {s.mode === 'quick' ? s.quick.origin : s.source}

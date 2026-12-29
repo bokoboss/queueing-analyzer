@@ -4,6 +4,7 @@ import { LineChart, BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, MarkLineComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import type { DesResult } from './des/types'
+import { seconds, tick } from './des/clock'
 import type { Scenario } from './domain'
 import { Pages, translate } from './ui'
 import { display } from './trace'
@@ -32,8 +33,8 @@ export function Charts({
     [scope, range] = useState('first'),
     t = translate(en),
     d = s.des
-  const total = Math.round(d.duration * 1000) / 1000,
-    cycle = Math.min(total, d.arrival.kind === 'platoon' ? Math.round(d.arrival.cycle * 1000) / 1000 : 120)
+  const total = seconds(tick(d.duration)),
+    cycle = Math.min(total, d.arrival.kind === 'platoon' ? seconds(tick(d.arrival.cycle)) : 120)
   const full = scope === 'all' || time >= cycle
   const horizon = full ? total : cycle
   const modeText = {
@@ -215,8 +216,8 @@ export function Charts({
             const box = e.currentTarget.getBoundingClientRect()
             const pos = [e.clientX - box.left, e.clientY - box.top]
             if (!chart || !chart.containPixel({ gridIndex: 0 }, pos)) return
-            const seconds = chart.convertFromPixel({ gridIndex: 0 }, pos)[0]
-            seek(Math.max(0, Math.min(Math.round(horizon * 1000) - 1, Math.round(seconds * 1000))) / 1000)
+            const cursor = chart.convertFromPixel({ gridIndex: 0 }, pos)[0]
+            seek(seconds(Math.max(0, Math.min(tick(horizon) - 1, tick(cursor)))))
           }
         }}
       />

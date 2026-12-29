@@ -1,6 +1,7 @@
 import type { DesInput, Period } from './types'
+import { roundProduct } from '../decimal'
 
-export const tick = (seconds: number) => Math.round(seconds * 1000) || 0
+export const tick = (seconds: number) => roundProduct(seconds, 1000) || 0
 export const seconds = (ticks: number) => ticks / 1000
 
 // Keep the next integer crossing of integrated demand across consecutive

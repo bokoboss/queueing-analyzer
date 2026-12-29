@@ -1,4 +1,5 @@
 import { display } from '../trace'
+import { seconds, tick } from '../des/clock'
 import { scenarioOf, type ReportContext } from './types'
 import face from './fonts/Regular.ttf?inline'
 import ofl from './fonts/OFL.txt?raw'
@@ -73,8 +74,8 @@ export function chartSvg(ctx: ReportContext) {
   let title = ''
   if (d) {
     const m = d.metrics
-    const duration = Math.round(s.des.duration * 1000) / 1000
-    const cycle = Math.round(s.des.arrival.cycle * 1000) / 1000
+    const duration = seconds(tick(s.des.duration))
+    const cycle = seconds(tick(s.des.arrival.cycle))
     // A cropped first cycle must not hide a later peak, offset platoon or longer overrun.
     const end =
       s.des.arrival.kind === 'platoon' &&

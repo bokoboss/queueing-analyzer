@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { tick } from './des/clock'
 import { quickSchema, exampleQuick, legacy, type QuickResult } from './analytical/schema'
 import { desSchema, exampleDes, type DesResult } from './des'
 import type { TraceStep } from './trace'
@@ -252,8 +253,9 @@ export function importMatches(s: Scenario) {
 }
 export function rateAtImport(row: DemandImportRecord['rows'][number], unit: DemandImportRecord['unit']) {
   const end = row[6]
-  if (end == null || Math.round((end - row[5]) * 1000) <= 0) return null
-  return unit === 'rate' ? row[7] : (row[7] * 3600000) / Math.round((end - row[5]) * 1000)
+  const duration = end == null ? 0 : tick(end) - tick(row[5])
+  if (duration <= 0) return null
+  return unit === 'rate' ? row[7] : (row[7] * 3600000) / duration
 }
 
 export function parseProject(data: unknown): Project {
@@ -288,7 +290,7 @@ export function snapshot(p: Project, s: Scenario): Project {
 export function timeLabel(s: Scenario, seconds: number, full = false) {
   const origin = Date.parse(s.date + 'T' + s.start + ':00Z')
   if (!Number.isFinite(origin + seconds)) return '–'
-  const date = new Date(origin + Math.round(seconds * 1000)).toISOString()
+  const date = new Date(origin + tick(seconds)).toISOString()
   const prefix = full || s.date !== date.slice(0, 10) ? date.slice(0, 10) + ' ' : ''
   const length = date.slice(20, 23) !== '000' ? 23 : full && date.slice(17, 19) === '00' ? 16 : 19
   return prefix + date.slice(11, length)

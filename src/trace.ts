@@ -1,4 +1,4 @@
-export const engineVersion = '2.0.1'
+export const engineVersion = '2.0.2'
 
 export interface TraceStep {
   runId: string

@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 from docx import Document
 from openpyxl import load_workbook
 from pypdf import PdfReader
+from review_exports import VARIANTS
 
 
 def check(path):
@@ -74,5 +75,5 @@ def check(path):
 
 
 if __name__ == "__main__":
-    for name in ("G08", "A01", "A01-fixed", "unstable", "zero", "seeded", "grid","A02","A03","critical","warm-loss","censored","heterogeneous","imported","confirmation"):
+    for name in VARIANTS:
         check(Path("output/report-checks", name + ".zip"))

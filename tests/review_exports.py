@@ -13,7 +13,7 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 
 VARIANTS = ('G08', 'A01', 'A01-fixed', 'A02', 'A03', 'zero', 'unstable', 'critical', 'seeded',
-            'grid', 'warm-loss', 'censored', 'heterogeneous', 'imported', 'confirmation')
+            'grid', 'warm-loss', 'censored', 'heterogeneous', 'imported', 'decimal', 'confirmation')
 
 
 def same(actual, expected, name):
@@ -147,6 +147,15 @@ def check_des(csv_rows, run, case):
         imports = csv_rows('Imported_Demand')
         assert [int(r['Allocated']) for r in imports] == [75,225]
         assert all(int(r['veh/h']) == 300 for r in imports)
+    if case == 'decimal':
+        imports = csv_rows('Imported_Demand')
+        assert [int(r['Allocated']) for r in imports] == [45, 0]
+        assert [int(r['veh/h']) for r in imports] == [2700, 0]
+        assert [ticks(r['arrival']) for r in v] == [round(Fraction(i*60000,45)) for i in range(45)]
+        assert [ticks(r['departure']) for r in v] == [(i+1)*2000 for i in range(45)]
+        assert counts['arrivals'] == counts['departures'] == 45
+        same(counts['sumWait'], 660, 'overnight total wait')
+        same(counts['peakM'], 96, 'overnight peak length')
     return counts
 
 
@@ -230,12 +239,13 @@ def check(path, recalc=None):
         print(path.stem,run['runId'],'verified', 'recalculated' if recalc else 'cached')
 
 
-def without_formula_cache(case):
+def without_formula_cache(case, ui=False):
     """The copy must be re-evaluated by an external spreadsheet application."""
-    target = Path('tmp/office-input',case+'.xlsx')
+    target = Path('tmp/office-ui-input' if ui else 'tmp/office-input', case+'.xlsx')
     target.parent.mkdir(parents=True,exist_ok=True)
     changed = 0
-    with ZipFile(Path('output/report-checks',case+'.xlsx')) as source, ZipFile(target,'w') as dest:
+    folder = Path('output/samples' if ui else 'output/report-checks')
+    with ZipFile(folder / (case+'.xlsx')) as source, ZipFile(target,'w') as dest:
         for item in source.infolist():
             raw = source.read(item)
             if item.filename.startswith('xl/worksheets/sheet') and item.filename.endswith('.xml'):
@@ -251,6 +261,9 @@ def without_formula_cache(case):
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Python assertions must be enabled')
+    if sys.argv[1:] == ['--prepare-ui']:
+        without_formula_cache('G08', ui=True)
+        sys.exit(0)
     for case in VARIANTS:
         if sys.argv[1:] == ['--prepare']:
             without_formula_cache(case)

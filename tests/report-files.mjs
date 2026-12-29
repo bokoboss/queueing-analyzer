@@ -110,6 +110,7 @@ try {
     'censored',
     'heterogeneous',
     'imported',
+    'decimal',
     'confirmation',
   ]) {
     const summary = await page.evaluate(async (variant) => {
@@ -139,6 +140,17 @@ try {
           closures: [{ lane: 1, kind: 'pause', start: 3, end: 9 }],
         })
         Object.assign(s.des.arrival, { kind: 'observed', times: [0, 0, 1, 1, 2, 2, 4, 7, 11] })
+      } else if (variant === 'decimal') {
+        const { guess, sheet, periods } = await import('/src/import.ts')
+        const raw = 'start,end,count_veh\n23:59,00:00,125\n00:00,00:02,0'
+        s.start = '23:59'
+        Object.assign(s.des, { duration: 180, storage: 30 })
+        s.des.service.mean = 2
+        const result = periods(raw, guess(sheet(raw).headers), s, 'constant', 'count', 'A=35.6,B=64.4')
+        s.des.arrival = result.arrival
+        s.demandImport = result.evidence
+        s.sourceType = 'user'
+        s.source = 'Synthetic overnight gate allocation'
       } else if (variant === 'imported') {
         const { guess, sheet, periods } = await import('/src/import.ts')
         const raw = 'start,end,count_veh\n0,900,125\n900,3600,375'
