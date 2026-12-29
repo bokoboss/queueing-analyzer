@@ -2,7 +2,8 @@ import { step, type TraceStep } from '../trace'
 import type { Ledger } from './engine'
 import { dt } from './metrics'
 import { seconds, tick } from './arrivals'
-import { RNG_NAME, serviceMoments } from './random'
+import { metres, um } from './scheduler'
+import { RNG_NAME, seedFor, serviceMoments, streams } from './random'
 import { bootstrapSize, z95 } from './statistics'
 import type { DesInput, DesResult, HistoryRow, Percentiles, Spill } from './types'
 
@@ -16,7 +17,13 @@ export function snapshotStep(d: DesInput, r: DesResult, row: HistoryRow): TraceS
   const lane = row.lanes.find((l) => l.x === row.x)!
   const n = lane.q + Number(lane.serving != null)
   const trunk = lane.lane === 0 && d.queue === 'shared'
-  const offset = !n ? 0 : trunk ? d.splitDistance : d.geometry === 'actual' ? -d.overhang : 0
+  const offset = !n
+    ? 0
+    : trunk
+      ? metres(um(d.splitDistance))
+      : d.geometry === 'actual'
+        ? -metres(um(d.overhang))
+        : 0
   const initial = row.time < 0 ? d.initial.length + d.initialQueue : r.metrics.initial
   const active = r.vehicles
     .filter((v) => {
@@ -26,11 +33,12 @@ export function snapshotStep(d: DesInput, r: DesResult, row: HistoryRow): TraceS
       return (d.queue === 'shared' && waiting ? (d.lanes > 1 ? 0 : 1) : (v.lane ?? 0)) === lane.lane
     })
     .sort((a, b) => Number(b.id === lane.serving) - Number(a.id === lane.serving))
-  const lengths = active.reduce((s, v) => s + v.length, 0)
-  const gaps = active.slice(1).reduce((s, v) => s + v.gap, 0)
+  const lengths = metres(active.reduce((s, v) => s + um(v.length), 0))
+  const gaps = metres(active.slice(1).reduce((s, v) => s + um(v.gap), 0))
   const pitch = d.geometry === 'pitch'
+  const appliedPitch = metres(um(d.pitch))
   const equation = pitch ? 'n_j p + o_j' : '\\sum_v l_v+\\sum_{v=2}^{n_j}g_v+o_j'
-  const laneValue = pitch ? n + ' × ' + d.pitch : lengths + ' + ' + gaps
+  const laneValue = pitch ? n + ' × ' + appliedPitch : lengths + ' + ' + gaps
   const events = r.events.filter((e) => e.time === row.time)
   const ids =
     events.length > 12
@@ -81,7 +89,7 @@ export function snapshotStep(d: DesInput, r: DesResult, row: HistoryRow): TraceS
         lane: lane.lane,
         laneCount: n,
         offset,
-        ...(pitch ? { pitch: d.pitch } : { lengths, gaps }),
+        ...(pitch ? { pitch: appliedPitch } : { lengths, gaps }),
         laneStorage: lane.storage,
         laneExcess: lane.excess,
         maximumExcess: row.excess,
@@ -182,11 +190,11 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
       : 'A=\\sum_v\\mathbf{1}_{0\\le a_v<T}',
     (grouped
       ? 'aᵢⱼ = ' +
-        arrival.offset +
+        seconds(tick(arrival.offset)) +
         ' + ' +
-        arrival.cycle +
+        seconds(tick(arrival.cycle)) +
         'i + ' +
-        arrival.spacing +
+        seconds(tick(arrival.spacing)) +
         'j · j=0…' +
         (arrival.group - 1) +
         ' + background ' +
@@ -201,8 +209,12 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
       dependencies: ['duration'],
       eventRefs: records,
       operands: { arrival: arrival.kind, T, seed: m.seed, count: vehicles.length },
-      noteTh: 'รวมรถที่ถูกปฏิเสธ แยกรถตั้งต้นและช่วงก่อนเริ่มวัด',
-      noteEn: 'Includes rejected arrivals. Excludes initial and warm-up vehicles.',
+      noteTh:
+        'รวมรถที่ถูกปฏิเสธ แยกรถตั้งต้นและช่วงก่อนเริ่มวัด' +
+        (arrival.kind === 'profile' ? ' แถวอัตราคงที่ที่ต่อเนื่องกันใช้ยอดสะสมข้ามช่วงเวลา' : ''),
+      noteEn:
+        'Includes rejected arrivals. Excludes initial and warm-up vehicles.' +
+        (arrival.kind === 'profile' ? ' Adjacent constant-rate rows share one cumulative demand clock.' : ''),
     },
   )
   add(
@@ -337,7 +349,7 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
     { dependencies: ['serviceMean'], eventRefs: [], sourceRefs: [momentFormula[2]] },
   )
   const channels: string[] = []
-  nominal.forEach((v, i) => {
+  nominal.forEach(({ terms, ...v }, i) => {
     const id = 'lane.' + (i + 1) + '.capacity'
     channels.push(id)
     add(
@@ -347,8 +359,18 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
       v.capacity,
       'veh/h',
       'C_j=3600\\sum_k w_k/\\sum_k w_k E[S_{jk}]',
-      v.weight ? '3600 × ' + ratio(v.weight, v.weightedSum) : '0 eligible classes',
-      { dependencies: ['serviceMean'], eventRefs: [], operands: { lane: i + 1, ...v } },
+      v.weight
+        ? '3600 × (' +
+            terms.map((t) => t.weight).join(' + ') +
+            ') ÷ (' +
+            terms.map((t) => t.weight + ' × ' + t.mean).join(' + ') +
+            ')'
+        : '0 eligible classes',
+      {
+        dependencies: terms.some((t) => t.source === 'default') ? ['serviceMean'] : [],
+        eventRefs: [],
+        operands: { lane: i + 1, ...v, eligibleClasses: JSON.stringify(terms) },
+      },
     )
   })
   add(
@@ -614,14 +636,26 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
     })
   }
 
-  add('storage', 'พื้นที่ใช้ได้จริง', 'Usable storage', m.storage, 'm', 'S=S_0-r', d.storage + ' − ' + d.reserve, {
-    operands: { storage: d.storage, reserve: d.reserve },
-    sourceRefs: [
-      model,
-      'TxDOT §4.5.5 · Queue length and storage context only · https://www.txdot.gov/content/txdotoms/us/en/manuals/des/tsp/chapter-4-traffic-analysis-methodology--tools--and/4-5-moes/4-5-5-queue-length.html',
-    ],
-    eventRefs: [],
-  })
+  const storage = metres(um(d.storage))
+  const reserve = metres(um(d.reserve))
+  const overrides = m.lanes.some((l) => l.storage !== m.storage)
+  add(
+    'storage',
+    overrides ? 'ระยะตั้งต้นหลังหักระยะเว้น ดูค่ารายช่อง' : 'พื้นที่ใช้ได้จริง',
+    overrides ? 'Default usable storage, see lane overrides' : 'Usable storage',
+    m.storage,
+    'm',
+    'S=S_0-r',
+    storage + ' − ' + reserve,
+    {
+      operands: { storage, reserve, inputStorage: d.storage, inputReserve: d.reserve },
+      sourceRefs: [
+        model,
+        'TxDOT §4.5.5 · Queue length and storage context only · https://www.txdot.gov/content/txdotoms/us/en/manuals/des/tsp/chapter-4-traffic-analysis-methodology--tools--and/4-5-moes/4-5-5-queue-length.html',
+      ],
+      eventRefs: [],
+    },
+  )
   const worst = rows.find((row) => row.excess === m.peakExcess)!
   const line = worst.lanes.find((l) => l.excess === worst.excess)!
   add(
@@ -875,7 +909,7 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
       'veh',
       '\\sum_i Q_{ij}\\Delta t_i/T',
       ratio(
-        sum((x) => x.lanes.find((k) => k.lane === l.lane)!.q),
+        sum((x) => x.lanes.find((k) => k.lane === l.lane)?.q ?? 0),
         T,
       ),
       opts,
@@ -1116,7 +1150,8 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
       '(' + stats.wilson[1] + ' − ' + stats.wilson[0] + ') ÷ 2',
       { ...multi, dependencies: ['wilson.0', 'wilson.1'], operands: { target: d.precision } },
     )
-    if (stats.suggestedRuns != null)
+    if (stats.suggestedRuns != null) {
+      const adjusted = (stats.hits + z95 ** 2 / 2) / (stats.runs + z95 ** 2)
       add(
         'suggestedRuns',
         'จำนวนรอบยืนยันโดยประมาณ',
@@ -1124,15 +1159,33 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
         stats.suggestedRuns,
         'runs',
         '\\max(R_{min},\\lceil z^2p^*(1-p^*)/e^2\\rceil)',
-        'p* = (H + z²/2)/(R + z²) · e = ' + d.precision,
+        'p* = (' +
+          stats.hits +
+          ' + z²/2) ÷ (' +
+          stats.runs +
+          ' + z²) = ' +
+          adjusted +
+          ' · e = ' +
+          d.precision +
+          ' · min = ' +
+          d.minRuns,
         {
           ...multi,
           dependencies: ['precision'],
-          operands: { min: d.minRuns, cap: d.maxRuns, e: d.precision },
+          operands: {
+            min: d.minRuns,
+            cap: d.maxRuns,
+            e: d.precision,
+            H: stats.hits,
+            R: stats.runs,
+            z: z95,
+            adjusted,
+          },
           noteTh: 'ใช้ประมาณการเพื่อกำหนดจำนวนรอบยืนยันอิสระล่วงหน้า ยังไม่รับประกันความแม่นยำ',
           noteEn: 'Plan a separate fixed confirmation sample. Precision is not guaranteed.',
         },
       )
+    }
     for (const [id, th, en, ci, unit, dependency] of [
       ['p95CI', 'ระยะสูงสุด P95', 'P95 peak', stats.p95CI, 'm', 'peak.p95'],
       ['waitCI', 'เวลารอเฉลี่ย', 'Mean wait', stats.waitCI, 's', 'stats.meanWait'],
@@ -1154,6 +1207,8 @@ export function desTrace(d: DesInput, r: DesResult, nominal: Ledger['nominal']):
               operands: {
                 B: bootstrapSize,
                 runs: stats.runs,
+                seed: seedFor(d, 0),
+                stream: streams.bootstrap,
                 rank: Math.ceil((i ? 0.975 : 0.025) * bootstrapSize),
               },
               noteTh: 'สุ่มคืนทั้งรอบ กรณีตัวอย่างน้อยหรือข้อมูลไม่ต่อเนื่อง ช่วงประมาณค่าปลายการแจกแจงอาจแคบเกินไป',

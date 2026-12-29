@@ -1,3 +1,5 @@
+export const engineVersion = '2.0.1'
+
 export interface TraceStep {
   runId: string
   metricId: string
@@ -41,7 +43,7 @@ export function step(
     runId,
     metricId,
     stepId: metricId,
-    methodVersion: '2.0.0',
+    methodVersion: engineVersion,
     scope: 'run',
     unit,
     rawValue,

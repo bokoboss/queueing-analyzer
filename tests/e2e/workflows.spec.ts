@@ -77,6 +77,8 @@ test('R4 paste, XLSX, channel interruptions, cancellation and recovery', async (
     buffer,
   })
   await expect(paste).toHaveValue(/17:30/)
+  await expect(dialog(page)).toContainText('Selected input preview')
+  await expect(dialog(page)).toContainText('demand.xlsx Demand')
   await button(page, 'Apply data').click()
   await page.getByTestId('run').click()
   await expect(active(page)).toHaveText('48')
@@ -88,6 +90,13 @@ test('R4 paste, XLSX, channel interruptions, cancellation and recovery', async (
   await button(page, 'Apply settings').click()
   await page.getByTestId('run').click()
   await expect(active(page)).toBeVisible()
+  if (page.viewportSize()!.width < 980) {
+    const [period, toggle] = await Promise.all([
+      page.locator('.period').boundingBox(),
+      page.locator('.mobile-toggle').boundingBox(),
+    ])
+    expect(period!.x + period!.width <= toggle!.x || period!.y + period!.height <= toggle!.y).toBe(true)
+  }
   await page.screenshot({ path: 'output/playwright/TwoLanes-' + page.viewportSize()!.width + '.png' })
   if (page.viewportSize()!.width < 980) await page.locator('.mobile-toggle').click()
   await page.getByLabel('Arrival process').selectOption('fixed')
@@ -110,7 +119,18 @@ test('R5 design grid, no feasible answer, saved option', async ({ page }) => {
   await button(page, 'Scan grid').click()
   await expect(page.locator('.barrow')).toHaveCount(7)
   await expect(page.locator('.notice').last()).toContainText('3')
+  await page.locator('.barrow').nth(1).click()
+  const exported = page.waitForEvent('download')
+  await button(page, 'Markdown').click()
+  const file = await exported
+  const md = await readFile(await file.path(), 'utf8')
+  expect(md).toContain('Synthetic check')
+  expect(md).toContain('## Baseline')
+  expect(md).toContain('delta')
+  expect(md).toContain(file.suggestedFilename().replace(/^QA2-|\-comparison\.md$/g, ''))
+  await page.keyboard.press('Escape')
   await page.getByLabel('Min', { exact: true }).fill('4')
+  await expect(page.locator('.barrow')).toHaveCount(0)
   await button(page, 'Scan grid').click()
   await expect(page.locator('.notice').last()).toContainText('No tested point')
   await page.getByLabel('Variable', { exact: true }).selectOption('storage')

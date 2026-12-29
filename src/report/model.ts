@@ -1,11 +1,14 @@
 import { display } from '../trace'
-import { timeLabel } from '../domain'
+import { appliedGrid, optimum } from '../design'
+import { timeLabel, importMatches } from '../domain'
+import { seconds, tick } from '../des/arrivals'
 import { RNG_NAME, serviceMoments, streams } from '../des/random'
 import type { ReportContext, Table, Section, Cell } from './types'
 import { scenarioOf, selectedSteps, table, fields } from './types'
 import {
   activeInputs,
   comparisonTable,
+  importedTable,
   inputTable,
   referenceTable,
   sourceTable,
@@ -142,9 +145,19 @@ function intro(ctx: ReportContext) {
         q.c +
         '   ·   ' +
         q.scope,
+      s.quick.independent
+        ? (en ? 'Total arrival rate ' : 'อัตราเข้ารวม ') +
+          s.quick.lambda +
+          ' ' +
+          s.quick.unit +
+          '/h · ' +
+          s.quick.c +
+          (en ? ' equal lanes' : ' ช่อง แบ่งเท่ากัน')
+        : '',
       (en ? 'Analytical input source ' : 'ที่มาของข้อมูลสำหรับสมการ ') + checked(s.quick.origin),
     ]
-  const { arrival: a, service, lanes, initialQueue, initial, duration } = s.des
+  const { arrival: a, service, lanes, initialQueue, initial } = s.des
+  const duration = seconds(tick(s.des.duration))
   const desc =
     a.kind === 'platoon'
       ? en
@@ -218,7 +231,15 @@ function highlights(ctx: ReportContext): Table {
     en
       ? ['Arrivals', 'Max Q (veh)', 'Max N (veh)', 'Peak X (m)', 'Storage (m)']
       : ['ปริมาณรถเข้า', 'รอสูงสุด (คัน)', 'รวมรับบริการ (คัน)', 'ระยะสูงสุด (ม.)', 'ระยะที่จัดไว้ (ม.)'],
-    [[m.arrivals, m.peakQ, m.peakN, show(m.peakM), show(m.storage)]],
+    [
+      [
+        m.arrivals,
+        m.peakQ,
+        m.peakN,
+        show(m.peakM),
+        m.lanes.some((l) => l.storage !== m.storage) ? (en ? 'By lane' : 'ดูรายช่อง') : show(m.storage),
+      ],
+    ],
   )
 }
 
@@ -313,7 +334,7 @@ function appendix(ctx: ReportContext, limit: number) {
     ])
     ledger(
       t('สรุปแต่ละรอบ', 'Replication log'),
-      ['Run', 'Seed', 'In', 'Q max', 'X (m)', 'Wq (s)', 'Over (s)', 'Hits'],
+      ['Run', 'Seed', 'In', 'Q max', 'X (m)', 'Wq (s)', 'Over (s)', 'Episodes'],
       d.summaries,
       (r) => [r.replication, r.seed, r.arrivals, r.peakQ, r.peakM, r.meanWait, r.exceed, r.episodes],
     )
@@ -366,9 +387,12 @@ function appendix(ctx: ReportContext, limit: number) {
     selectedSteps(ctx),
     (r) => [r.stepId, r.methodVersion, r.scope, r.sourceRefs.join(', '), r.eventRefs.join(', ')],
   )
-  for (const row of ctx.comparison || []) {
+  const alternatives = (ctx.comparison ?? []).flatMap((a) =>
+    a.pairedBaseline ? [a, { ...a.pairedBaseline, name: t('ฐานรอบยืนยัน', 'Confirmation baseline') }] : [a],
+  )
+  for (const row of alternatives) {
     if (row.scenario) {
-      const { des: _des, quick: _quick, ...meta } = row.scenario
+      const { des: _des, quick: _quick, demandImport: _evidence, ...meta } = row.scenario
       ledger(
         row.name + ' · ' + row.runId,
         ['Input', 'Value'],
@@ -393,7 +417,13 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   const { des: d, quick: q } = run
   const m = d?.metrics
   const stats = d?.statistics
-  const x = s.des
+  const x = {
+    ...s.des,
+    duration: seconds(tick(s.des.duration)),
+    warmup: seconds(tick(s.des.warmup)),
+    drain: seconds(tick(s.des.drain)),
+  }
+  const byLane = m?.lanes.some((l) => l.storage !== m.storage)
   const steps = selectedSteps(ctx)
   const t = (th: string, eng: string) => (en ? eng : th)
   const names = sectionTitles(en)
@@ -455,6 +485,12 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   )
   add(2, [
     p.name + ' · ' + checked(p.location),
+    t('วันที่ประเมิน ', 'Assessment date ') +
+      checked(p.assessmentDate) +
+      '   ·   ' +
+      (q ? 's, ' + q.unit + ', ' + q.unit + '/h' : p.units) +
+      '   ·   ' +
+      p.rounding,
     t('ผู้ว่าจ้าง ', 'Client ') + checked(p.client) + '   ·   ' + t('ผู้ตรวจ ', 'Reviewer ') + checked(p.reviewer),
     'Project ' +
       p.projectId +
@@ -470,12 +506,18 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   add(4, [
     facility,
     d
+      ? t('แนวอ้างอิง ', 'Reference ') +
+        (s.referenceLine || t('ตำแหน่งหยุดรถที่จุดบริการตามแบบจำลอง', 'Modeled service stop line'))
+      : '',
+    d
       ? t('จำนวนช่องบริการ ', 'Service lanes ') +
         x.lanes +
         '   ·   ' +
         label(x.queue, en) +
         '   ·   ' +
-        t('ระยะสะสมรถตามแบบ ', 'Specified storage ') +
+        (byLane
+          ? t('ระยะตั้งต้นก่อนปรับรายช่อง ', 'Default before lane overrides ')
+          : t('ระยะสะสมรถตามแบบ ', 'Specified storage ')) +
         x.storage +
         ' m   ·   ' +
         t('ระยะเว้น ', 'Reserve ') +
@@ -515,12 +557,23 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
       6,
       [
         origin,
+        d && s.demandImport
+          ? importMatches(s)
+            ? t(
+                'ทะเบียนนำเข้าตรงกับค่าที่ใช้ คำนวณอัตรารถจากยอดที่จัดสรร × 3,600 / วินาทีในช่วง',
+                'Import matches the inputs. Rate equals allocated count × 3,600 / period seconds.',
+              )
+            : t(
+                'ข้อมูลการมาถึงเปลี่ยนหลังนำเข้า ทะเบียนแสดงต้นฉบับเท่านั้น ใช้ตาราง Inputs ในการคำนวณ',
+                'Arrival inputs changed after import. The imported rows are historical. Calculations use Inputs.',
+              )
+          : '',
         t(
           'แสดงค่าตามที่ป้อน ช่องว่างไม่ได้ตีความเป็นศูนย์ ใช้เฉพาะพารามิเตอร์ของรูปแบบที่เลือก',
           'Values are recorded as entered. Missing observations are not treated as zero. Only parameters of the selected models apply.',
         ),
       ],
-      summary ? [] : [sourceTable(ctx), inputTable(ctx)],
+      summary ? [] : [sourceTable(ctx), ...(d && s.demandImport ? [importedTable(s)] : []), inputTable(ctx)],
     )
   const moments = d ? serviceMoments(x.service) : undefined
   add(
@@ -547,6 +600,12 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
             show(moments!.mean, 's') +
             '   ·   SD ' +
             show(moments!.sd, 's'),
+          x.laneSpecs.some((l) => l.service || l.byClass) || x.classes.some((c) => c.service)
+            ? t(
+                'ใช้ค่าตามช่องและประเภทรถก่อนค่าพื้นฐาน ดูพารามิเตอร์รายชุดใน Inputs',
+                'Lane and class service overrides take precedence over the base parameters. See Inputs.',
+              )
+            : '',
           !summary
             ? Object.entries(moments!.parameters)
                 .map(([k, v]) => k + ' = ' + v)
@@ -641,7 +700,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   )
   const sample =
     d?.vehicles.find((v) => !v.initial && v.arrival >= 0 && v.wait != null && v.wait > 0) ??
-    d?.vehicles.find((v) => v.wait != null && !v.initial)
+    d?.vehicles.find((v) => v.wait != null && !v.initial && v.arrival >= 0)
   add(
     12,
     sample
@@ -739,7 +798,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
           [t('แนวจำกัด', 'Boundary'), 'S (m)', 'X (m)', 'Over (m)', 'Time (s)', 'Episodes'],
           [m.spill, ...m.lanes, ...m.boundaries].map((b) => [
             b.name,
-            b.storage,
+            byLane && b === m.spill ? t('รายช่อง', 'By lane') : b.storage,
             b.peakM,
             b.peakExcess,
             b.exceed,
@@ -821,17 +880,52 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
       ],
     )
   const cmp = comparisonTable(ctx)
+  const grid = appliedGrid(comparison)
+  let designFinding = ''
+  if (grid) {
+    const tested = optimum(comparison, grid.variable)
+    const names = {
+      service: t('เวลาบริการสูงสุด (วินาที/คัน)', 'Maximum service time (s/veh)'),
+      demand: t('ตัวคูณปริมาณรถสูงสุด', 'Maximum demand multiplier'),
+      lanes: t('จำนวนช่องต่ำสุด', 'Minimum lane count'),
+      storage: t('ระยะสะสมรถตามแบบต่ำสุด (ม.)', 'Minimum specified storage (m)'),
+    }
+    designFinding =
+      t('ผลเฉพาะชุดที่ทดสอบ ', 'Within tested points only · ') +
+      names[grid.variable] +
+      ' · ' +
+      grid.low +
+      '–' +
+      grid.high +
+      t(' ขั้น ', ' step ') +
+      grid.increment +
+      ' · ' +
+      (tested
+        ? t('ผ่านเกณฑ์โครงการที่ ', 'Meets the project criterion at ') +
+          tested.testValue +
+          ' · ' +
+          tested.runId +
+          (tested.ci ? t(' · ขอบบน 95% ', ' · 95% upper bound ') + tested.ci[1] + ' ' + tested.unit : '')
+        : t('ไม่มีจุดที่ยืนยันว่าผ่านเกณฑ์', 'No tested point confirmed to meet the criterion.'))
+  }
   add(
     17,
     [
       comparison.length
         ? t(
             'ทางเลือกแรกเป็นฐาน เปอร์เซ็นต์เปลี่ยนแปลงใช้ไม่ได้เมื่อฐานเป็นศูนย์',
-            'Differences use the first alternative as baseline. A zero denominator gives no relative change.',
+            'The first alternative defines the baseline parameters. A zero denominator gives no relative change.',
           )
         : t('ไม่มีทางเลือกที่คำนวณร่วมกับผลชุดนี้', 'No alternatives included with this result.'),
       comparison.length ? describeCriterion(comparison[0].scenario.criterion) : '',
-      comparison.some((row) => row.testValue != null)
+      designFinding,
+      comparison.some((row) => row.pairedBaseline)
+        ? t(
+            'รอบยืนยันคำนวณฐานใหม่ด้วยจำนวนรอบและชุดสุ่มเดียวกันกับทางเลือกที่ยืนยัน ดู x0 และรหัสฐานในตารางหลักฐาน',
+            'Confirmation differences use a separate baseline with the same replication count and confirmation streams. See x0 and the baseline run ID in the evidence table.',
+          )
+        : '',
+      grid?.variable === 'demand'
         ? t(
             'ขอบเขตการค้นหาจำกัดตามค่าที่ทดสอบ ตัวคูณความต้องการปรับยอดแต่ละช่วงแล้วปัดจำนวนรถเป็นจำนวนเต็ม',
             'Design search only covers tested points. Demand factors scale individual periods with integer counts rounded.',
@@ -853,7 +947,12 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
               row.runId,
               row.testValue ?? null,
               row.ci?.join(' – ') ?? null,
-              row.reason,
+              [
+                row.reason,
+                row.scenario.mode === 'des' && row.runId ? 'R = ' + row.scenario.des.replications : '',
+              ]
+                .filter(Boolean)
+                .join(' · '),
             ]),
           ),
         ]
@@ -899,7 +998,21 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
     ),
   ])
   const assessment = run.trace.find((step) => step.metricId === 'criterion')
-  add(21, [interpretation(ctx), assessment ? assessment.substitution : criterion])
+  add(21, [
+    t('กรณีหลัก ', 'Primary scenario ') + s.name + ' · ' + run.runId,
+    interpretation(ctx),
+    assessment ? assessment.substitution : criterion,
+    s.criterion.metric === 'risk' && stats?.precision != null && stats.precision > x.precision
+      ? t(
+          'ครึ่งความกว้างช่วง Wilson สูงกว่าเป้าหมาย จึงยังยืนยันผลกรณีหลักไม่ได้ ',
+          'Wilson half-width exceeds the precision target for the primary scenario ',
+        ) +
+        show(stats.precision) +
+        ' > ' +
+        show(x.precision)
+      : '',
+    designFinding,
+  ])
   const refs = referenceTable(ctx)
   add(
     22,

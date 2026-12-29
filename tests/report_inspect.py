@@ -64,7 +64,7 @@ def check(path):
             if path.stem == "grid":
                 assert "Synthetic study criterion" in text and "Synthetic study criterion" in word
                 assert book["Comparison"].max_row == 4
-        elif path.stem == "unstable":
+        elif path.stem in ("unstable","critical"):
             assert "NO_STEADY_STATE" in text and "NO_STEADY_STATE" in word
         else:
             wait = str(round(run["quick"]["Wq"]))
@@ -74,5 +74,5 @@ def check(path):
 
 
 if __name__ == "__main__":
-    for name in ("G08", "A01", "A01-fixed", "unstable", "zero", "seeded", "grid"):
+    for name in ("G08", "A01", "A01-fixed", "unstable", "zero", "seeded", "grid","A02","A03","critical","warm-loss","censored","heterogeneous","imported","confirmation"):
         check(Path("output/report-checks", name + ".zip"))

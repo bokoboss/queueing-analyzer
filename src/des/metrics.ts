@@ -37,12 +37,18 @@ function spill(
   let longest = 0
   for (const r of rows) {
     const lane = laneIndex == null ? null : r.lanes[laneIndex]
-    const x = lane ? lane.x : r.x
-    const excess = custom ? Math.max(0, metres(um(x) - um(storage))) : (lane?.excess ?? r.excess)
+    // An independent queue's unassigned path is absent until the first
+    // ineligible arrival. Its earlier occupancy is zero, not the site maximum.
+    const x = laneIndex == null ? r.x : (lane?.x ?? 0)
+    const excess = custom
+      ? Math.max(0, metres(um(x) - um(storage)))
+      : laneIndex == null
+        ? r.excess
+        : (lane?.excess ?? 0)
     peakM = Math.max(peakM, x)
     peakExcess = Math.max(peakExcess, excess)
     if (maxRatio != null) {
-      if (custom || lane) maxRatio = storage > 0 ? Math.max(maxRatio, x / storage) : null
+      if (custom || laneIndex != null) maxRatio = storage > 0 ? Math.max(maxRatio, x / storage) : null
       else
         for (const p of r.lanes) {
           if (p.storage === 0) {
@@ -231,16 +237,23 @@ export function summarize(d: DesInput, l: Ledger, detailed: boolean) {
       meanQ: sumQ / T,
     }
   })
-  if (d.queue === 'shared' && d.lanes > 1) {
+  if (rows.some((r) => r.lanes.length > d.lanes)) {
+    let peakHeld = 0
+    let sumHeld = 0
+    for (const r of rows) {
+      const held = r.lanes[d.lanes]?.q ?? 0
+      peakHeld = Math.max(peakHeld, held)
+      sumHeld += dt(r) * held
+    }
     lanes.push({
-      ...spill('Shared', storage, d.duration, rows, d.lanes),
+      ...spill(d.queue === 'shared' ? 'Shared' : 'Unassigned', storage, d.duration, rows, d.lanes),
       lane: 0,
       open: 0,
       working: 0,
       utilization: null,
-      peakQ,
+      peakQ: peakHeld,
       departures: 0,
-      meanQ: sumQ / T,
+      meanQ: sumHeld / T,
     })
   }
   const boundaries = d.boundaries.map((b) =>

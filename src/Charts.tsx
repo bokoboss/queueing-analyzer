@@ -32,9 +32,9 @@ export function Charts({
     [scope, range] = useState('first'),
     t = translate(en),
     d = s.des
-  const total = d.duration,
-    cycle = Math.min(total, d.arrival.kind === 'platoon' ? d.arrival.cycle : 120)
-  const full = scope === 'all' || time > cycle
+  const total = Math.round(d.duration * 1000) / 1000,
+    cycle = Math.min(total, d.arrival.kind === 'platoon' ? Math.round(d.arrival.cycle * 1000) / 1000 : 120)
+  const full = scope === 'all' || time >= cycle
   const horizon = full ? total : cycle
   const modeText = {
     x: t('ระยะครอบครองรวมคันที่รับบริการ', 'Occupied length incl. service'),
@@ -179,7 +179,7 @@ export function Charts({
             value={full ? 'all' : 'first'}
             onChange={(e) => {
               range(e.target.value)
-              if (e.target.value === 'first' && time > cycle) seek(0)
+              if (e.target.value === 'first' && time >= cycle) seek(0)
             }}
           >
             <option value="first">{en ? 'First ' + cycle + ' s' : cycle + ' วินาทีแรก'}</option>
@@ -210,20 +210,17 @@ export function Charts({
                 index = i
             }
             point(mode, index)
-          } else if (timeSeries)
-            seek(
-              Math.max(
-                0,
-                Math.min(
-                  horizon,
-                  (horizon * (e.clientX - e.currentTarget.getBoundingClientRect().left - 40)) /
-                    (e.currentTarget.clientWidth - 65),
-                ),
-              ),
-            )
+          } else if (timeSeries) {
+            const chart = ec.getInstanceByDom(e.currentTarget)
+            const box = e.currentTarget.getBoundingClientRect()
+            const pos = [e.clientX - box.left, e.clientY - box.top]
+            if (!chart || !chart.containPixel({ gridIndex: 0 }, pos)) return
+            const seconds = chart.convertFromPixel({ gridIndex: 0 }, pos)[0]
+            seek(Math.max(0, Math.min(Math.round(horizon * 1000) - 1, Math.round(seconds * 1000))) / 1000)
+          }
         }}
       />
-      {timeSeries && time <= horizon && time >= 0 && (
+      {timeSeries && time < horizon && time >= 0 && (
         <div className="cursor-track">
           <i style={{ left: (time / horizon) * 100 + '%' }} />
         </div>

@@ -3,7 +3,7 @@ import { FileInput, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { type DesInput, type Arrival, type Service } from './des/types'
 import { desSchema } from './des/schema'
 import { serviceMoments } from './des'
-import { type Scenario, type Project, scenarioSchema } from './domain'
+import { type Scenario, type Project, scenarioSchema, rateAtImport } from './domain'
 import { translate, Field, Num, Select, Dialog, Warning, Table, type Translate } from './ui'
 import { display } from './trace'
 import { excel, guess, sheet, periods, type Mapping, type ImportKind } from './import'
@@ -752,7 +752,7 @@ export function Metadata({
     <Field name={name} value={String(b[k])} set={(v) => set({ ...b, [k]: v })} />
   )
   const f = (k: keyof Scenario, name: string, type = 'text') => (
-    <Field name={name} type={type} value={String(a[k])} set={(v) => edit({ ...a, [k]: v })} />
+    <Field name={name} type={type} value={String(a[k] ?? '')} set={(v) => edit({ ...a, [k]: v })} />
   )
   return (
     <Dialog title={t('ข้อมูลโครงการและช่วงวิเคราะห์', 'Project and analysis period')} close={close} wide>
@@ -762,6 +762,12 @@ export function Metadata({
         {field('location', t('ที่ตั้ง', 'Location'))}
         {field('purpose', t('วัตถุประสงค์', 'Purpose'))}
         {field('reviewer', t('ผู้ตรวจ', 'Reviewer'))}
+        <Field
+          type="date"
+          name={t('วันที่ประเมิน', 'Assessment date')}
+          value={b.assessmentDate ?? ''}
+          set={(date) => set({ ...b, assessmentDate: date || undefined })}
+        />
         {field('timezone', t('เขตเวลา', 'Time zone'))}
         {field('source', t('แหล่งข้อมูลโครงการ', 'Project source'))}
       </div>
@@ -769,6 +775,7 @@ export function Metadata({
       <div className="formgrid">
         {f('name', t('ชื่อทางเลือก', 'Scenario'))}
         {f('gateId', t('ประตู', 'Gate'))}
+        {f('referenceLine', t('แนวอ้างอิงตำแหน่งหยุดรถ', 'Stop line reference'))}
         <Select
           name={t('ทิศทาง', 'Direction')}
           value={a.direction}
@@ -859,6 +866,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
     [unit, units] = useState<'rate' | 'count'>('count'),
     [split, setSplit] = useState(''),
     [source, setSource] = useState('Paste'),
+    [sheetName, setSheetName] = useState(''),
     [err, error] = useState('')
   function load(v: string) {
     write(v)
@@ -879,7 +887,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
   try {
     if (raw) {
       headers = sheet(raw).headers
-      res = periods(raw, map, s, kind, unit, allocation)
+      res = periods(raw, map, s, kind, unit, allocation, source, sheetName)
       const check = desSchema.safeParse({ ...s.des, arrival: res.arrival })
       if (!check.success)
         issue = check.error.issues
@@ -908,7 +916,8 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
           if (!f) return
           try {
             const r = await excel(f)
-            setSource(f.name + ' ' + r.sheetName)
+            setSource(f.name)
+            setSheetName(r.sheetName)
             load(r.raw)
           } catch (x) {
             error(String(x))
@@ -923,6 +932,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
         value={raw}
         onChange={(e) => {
           setSource('Paste')
+          setSheetName('')
           load(e.target.value)
         }}
       />
@@ -977,10 +987,39 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
       )}
       {(err || issue) && <Warning>{err || issue}</Warning>}
       {res && (
-        <Table
-          head={[t('ประตู / ทิศทาง', 'Gate / direction'), t('รวมตามข้อมูลนำเข้า (คัน)', 'Total input (veh)')]}
-          rows={[...res.groups]}
-        />
+        <>
+          <p>
+            {t('ตัวอย่างข้อมูลที่เลือก', 'Selected input preview')} · {source} {sheetName} · {s.gateId} /{' '}
+            {s.direction} · {Math.min(8, res.evidence.rows.length)} / {res.evidence.rows.length}
+          </p>
+          <Table
+            head={[
+              t('แถว', 'Row'),
+              t('เริ่ม', 'Start'),
+              t('สิ้นสุด', 'End'),
+              t('ต้นฉบับ', 'Original'),
+              t('จัดสรร', 'Allocated') +
+                ' (' +
+                (unit === 'rate' && kind !== 'observed' ? 'veh/h' : 'veh') +
+                ')',
+              'veh/h',
+            ]}
+            rows={res.evidence.rows
+              .slice(0, 8)
+              .map((r) => [
+                r[0],
+                r[1],
+                r[2],
+                r[3] || r[4],
+                r[7],
+                display(rateAtImport(r, res!.evidence.unit)),
+              ])}
+          />
+          <Table
+            head={[t('ประตู / ทิศทาง', 'Gate / direction'), t('รวมตามข้อมูลนำเข้า (คัน)', 'Total input (veh)')]}
+            rows={[...res.groups]}
+          />
+        </>
       )}
       <div className="actions">
         <button onClick={close}>{t('ยกเลิก', 'Cancel')}</button>
@@ -992,14 +1031,20 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
               change({
                 ...s,
                 des: { ...s.des, arrival: res.arrival },
+                demandImport: res.evidence,
+                source:
+                  s.sourceType === 'synthetic'
+                    ? 'Imported demand · other parameters from ' + s.source
+                    : s.source,
                 sources: {
                   ...s.sources,
                   arrival:
                     source +
+                    (sheetName ? ' / ' + sheetName : '') +
                     ' · ' +
                     (kind === 'observed' ? 'timestamp' : unit) +
                     ' · ' +
-                    JSON.stringify(map) +
+                    JSON.stringify(res.evidence.mapping) +
                     (allocation ? ' · % ' + allocation + ' · largest remainder per count interval' : ''),
                 },
                 sourceType: 'user',

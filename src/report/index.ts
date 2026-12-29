@@ -1,9 +1,9 @@
 import type { Format, ReportContext } from './types'
 import { selectedSteps, scenarioOf } from './types'
 import { chartSvg, png } from './chart'
-import { aiText, csv, markdown } from './text'
-import { registers, traceTable, vehicleTable } from './register'
-import { inputHash, scenarioSchema } from '../domain'
+import { aiText, comparisonMarkdown, csv, markdown } from './text'
+import { registers, runMetadata, traceTable, vehicleTable } from './register'
+import { inputHash, scenarioSchema, type ComparisonRow } from '../domain'
 import license from './fonts/OFL.txt?raw'
 
 export type { ReportContext, Format, Table, Cell, Section } from './types'
@@ -41,7 +41,7 @@ async function single(ctx: ReportContext, format: Exclude<Format, 'zip'>) {
         JSON.stringify({
           schemaVersion: 2,
           project: ctx.project,
-          run: ctx.run,
+          run: { ...ctx.run, metadata: runMetadata(ctx) },
           comparison: ctx.comparison ?? [],
         }),
         'application/json',
@@ -100,6 +100,7 @@ async function archive(ctx: ReportContext) {
         inputHash: run.inputHash,
         scenarioId: run.scenarioId,
         replication: run.des?.replication,
+        metadata: runMetadata(ctx),
         rowPolicy:
           'Counts exclude CSV header. Run metadata identifies the selected ledger. Other replications use stored seeds.',
         report: { summary: !!ctx.summary, sections: ctx.sections, metric: ctx.metric },
@@ -112,9 +113,25 @@ async function archive(ctx: ReportContext) {
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 4 } })
 }
 
+async function checkAlternatives(rows: ComparisonRow[]) {
+  for (const row of rows) {
+    if (!row.runId) continue
+    for (const item of row.pairedBaseline ? [row, row.pairedBaseline] : [row]) {
+      const hash = await inputHash(scenarioSchema.parse(item.scenario))
+      if (
+        item.trace.some((step) => step.runId !== item.runId) ||
+        !item.runId.startsWith(hash.slice(0, 12) + '-') ||
+        ('inputHash' in item && item.inputHash && hash !== item.inputHash)
+      )
+        throw Error('STALE_COMPARISON')
+    }
+  }
+}
+
 export async function createFile(ctx: ReportContext, format: Format): Promise<Blob> {
   const s = scenarioOf(ctx)
   if ((await inputHash(scenarioSchema.parse(s))) !== ctx.run.inputHash) throw Error('STALE_REPORT')
+  await checkAlternatives(ctx.comparison ?? [])
   if (ctx.metric) selectedSteps(ctx)
   if (ctx.sections && !ctx.sections.length && ['pdf', 'docx', 'md', 'zip'].includes(format))
     throw Error('REPORT_EMPTY_SELECTION')
@@ -122,10 +139,21 @@ export async function createFile(ctx: ReportContext, format: Format): Promise<Bl
 }
 
 export async function download(ctx: ReportContext, format: Format) {
-  const file = await createFile(ctx, format)
+  saveBlob(await createFile(ctx, format), fileName(ctx, format))
+}
+
+export async function downloadComparison(ctx: ReportContext, row: ComparisonRow, metric: string) {
+  await checkAlternatives(ctx.comparison ?? [row])
+  saveBlob(
+    asFile(comparisonMarkdown(ctx, row, metric), 'text/markdown'),
+    'QA2-' + row.runId + '-comparison.md',
+  )
+}
+
+function saveBlob(file: Blob, name: string) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(file)
-  link.download = fileName(ctx, format)
+  link.download = name
   document.body.append(link)
   link.click()
   link.remove()

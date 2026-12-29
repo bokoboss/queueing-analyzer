@@ -12,13 +12,20 @@ export interface Ledger {
   history: HistoryRow[]
   warnings: string[]
   capacity: number | null
-  nominal: { mean: number | null; capacity: number; weightedSum: number; weight: number }[]
+  nominal: {
+    mean: number | null
+    capacity: number
+    weightedSum: number
+    weight: number
+    terms: { classId: string; weight: number; mean: number; distribution: string; source: string }[]
+  }[]
 }
 
 interface Lane {
   lane: number
   state: LaneState['state']
   active: Vehicle | null
+  knownEnd: number | null
   line: Line
   available: number
   weight: number
@@ -49,6 +56,7 @@ function laneData(d: DesInput) {
       lane: i + 1,
       state: 'open',
       active: null,
+      knownEnd: null,
       line: new Line(),
       available: um(spec?.storage ?? d.storage) - um(d.reserve),
       weight: spec?.weight ?? 1,
@@ -77,7 +85,8 @@ function laneData(d: DesInput) {
     return new Map(
       d.classes.map((c) => {
         const s = serviceFor(d, spec, c)
-        return [c.id, { draw: sampler(s), mean: serviceMoments(s).mean }]
+        const { mean, sd } = serviceMoments(s)
+        return [c.id, { draw: sampler(s), mean, deterministic: sd === 0 }]
       }),
     )
   })
@@ -86,13 +95,26 @@ function laneData(d: DesInput) {
   for (const l of lanes) {
     let sum = 0
     let total = 0
+    const terms: Ledger['nominal'][number]['terms'] = []
+    const spec = d.laneSpecs.find((s) => s.lane === l.lane)
     for (const c of d.classes) {
       if (!eligible.get(c.id)!.list.includes(l)) continue
-      sum += services[l.lane - 1].get(c.id)!.mean * c.weight
+      const mean = services[l.lane - 1].get(c.id)!.mean
+      const applied = serviceFor(d, spec, c)
+      const source =
+        applied === d.service
+          ? 'default'
+          : applied === spec?.service
+            ? 'lane'
+            : applied === c.service
+              ? 'class'
+              : 'lane.byClass'
+      terms.push({ classId: c.id, weight: c.weight, mean, distribution: applied.kind, source })
+      sum += mean * c.weight
       total += c.weight
     }
     const rate = total ? (3600 * total) / sum : 0
-    nominal.push({ mean: total ? sum / total : null, capacity: rate, weightedSum: sum, weight: total })
+    nominal.push({ mean: total ? sum / total : null, capacity: rate, weightedSum: sum, weight: total, terms })
     capacity += rate
   }
   return { lanes, eligible, services, capacity, nominal }
@@ -139,10 +161,14 @@ export function execute(d: DesInput, runId: string, replication: number, recordE
     let best = Infinity
     let choice: Lane | null = null
     for (const l of open.length ? open : list) {
-      const load =
-        d.queue === 'shortest'
-          ? l.line.size + Number(l.active !== null)
-          : l.line.work + (l.active ? services[l.lane - 1].get(l.active.classId)!.mean : 0)
+      // Residual work is known for a specified initial remainder or a
+      // deterministic service. Never peek at a stochastic completion event.
+      const residual = !l.active
+        ? 0
+        : l.knownEnd == null
+          ? services[l.lane - 1].get(l.active.classId)!.mean
+          : seconds(l.knownEnd - t)
+      const load = d.queue === 'shortest' ? l.line.size + Number(l.active !== null) : l.line.work + residual
       if (load < best) {
         best = load
         choice = l
@@ -167,7 +193,8 @@ export function execute(d: DesInput, runId: string, replication: number, recordE
   function begin(l: Lane, v: Vehicle, remaining?: number) {
     l.active = v
     busy++
-    const sample = remaining ?? services[l.lane - 1].get(v.classId)!.draw(stream(seed, streams.service, v.id))
+    const service = services[l.lane - 1].get(v.classId)!
+    const sample = remaining ?? service.draw(stream(seed, streams.service, v.id))
     const work = Math.max(1, tick(sample))
     if (!Number.isSafeInteger(work) || work > Number.MAX_SAFE_INTEGER - 3 * horizon) {
       throw new RangeError('SERVICE_DURATION_OUT_OF_TICK_RANGE')
@@ -180,7 +207,9 @@ export function execute(d: DesInput, runId: string, replication: number, recordE
     v.service = seconds(work)
     log('start', v)
     if (l.state === 'pause') pause(v)
-    agenda.insert({ t: finishWithPauses(l, t, work), kind: 'departure', lane: l.lane })
+    const finish = finishWithPauses(l, t, work)
+    l.knownEnd = remaining != null || service.deterministic ? finish : null
+    agenda.insert({ t: finish, kind: 'departure', lane: l.lane })
   }
   function pause(v: Vehicle) {
     v.status = 'paused'
@@ -256,6 +285,7 @@ export function execute(d: DesInput, runId: string, replication: number, recordE
         v.total = v.initial ? null : seconds(t - tick(v.arrival))
         v.status = 'departed'
         l.active = null
+        l.knownEnd = null
         busy--
         departures++
         n--

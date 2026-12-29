@@ -72,7 +72,9 @@ export function plainEquation(src: string) {
       const c = src[i++]
       if (c === '}') break
       if (c === '{') {
-        out += group()
+        const scripted = src[i - 2] === '^' || src[i - 2] === '_'
+        const part = group()
+        out += scripted && part.length > 1 ? '(' + part + ')' : part
         continue
       }
       if (c !== '\\') {

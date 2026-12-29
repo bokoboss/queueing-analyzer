@@ -1,4 +1,5 @@
 import type { Component, DesInput, Service, VehicleClass } from './types'
+import { platoonSize } from './clock'
 
 export const RNG_NAME = 'xoshiro128**/1.1 · QA stream v1'
 export const streams = { arrivals: 1, background: 2, vehicle: 3, split: 4, service: 5, bootstrap: 6 }
@@ -98,7 +99,12 @@ export function serviceMoments(s: Service | Component): Moments {
           : s.values.map((value) => ({ mean: value, sd: 0 }))
       const w = s.weights.length ? s.weights : items.map(() => 1)
       const total = w.reduce((sum, x) => sum + x, 0)
-      const average = items.reduce((sum, item, i) => sum + w[i] * item.mean, 0) / total
+      // Identical observations (e.g. three 0.1 s values) have zero
+      // between-component variance even when floating sums drift by an ulp.
+      const sameMean = items.length > 0 && items.every((item) => item.mean === items[0].mean)
+      const average = sameMean
+        ? items[0].mean
+        : items.reduce((sum, item, i) => sum + w[i] * item.mean, 0) / total
       const variance =
         items.reduce((sum, item, i) => sum + w[i] * ((item.mean - average) ** 2 + item.sd ** 2), 0) / total
       return { mean: average, sd: Math.sqrt(variance), parameters: { items: items.length, weightSum: total } }
@@ -178,14 +184,29 @@ export function stochastic(d: DesInput) {
     (a.kind === 'profile' && a.periods.some((p) => p.kind !== 'constant' && p.value > 0))
   )
     return true
-  const classIds = new Set(d.initial.filter((v) => v.remaining == null).map((v) => v.classId))
+  const classIds = new Set<string>()
+  const assigned = new Set<string>()
+  for (const v of d.initial) {
+    if (v.remaining != null) continue
+    if (v.lane == null) {
+      classIds.add(v.classId)
+      continue
+    }
+    // A preassigned waiter uses no split draw and cannot reach another lane.
+    const pair = v.lane + '/' + v.classId
+    if (assigned.has(pair)) continue
+    assigned.add(pair)
+    const lane = d.laneSpecs.find((l) => l.lane === v.lane)
+    const vehicleClass = d.classes.find((c) => c.id === v.classId)!
+    if (serviceMoments(serviceFor(d, lane, vehicleClass)).sd > 0) return true
+  }
   const generated =
     a.kind === 'observed'
       ? a.times.length > 0
       : a.kind === 'profile'
         ? a.periods.some((p) => p.value > 0)
         : a.kind === 'platoon'
-          ? a.offset < d.duration || d.warmup > 0
+          ? platoonSize(d) > 0
           : a.kind === 'fixed'
             ? a.count > 0
             : a.rate > 0

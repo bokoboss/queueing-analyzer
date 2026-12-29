@@ -6,6 +6,7 @@ import {
   sectionTitles,
   summarySections,
   download,
+  downloadComparison,
   chartSvg,
   aiText,
   type Format,
@@ -345,7 +346,7 @@ export function Details({
             ' · ' +
             s.des.lanes +
             ' · [0, ' +
-            s.des.duration +
+            Math.round(s.des.duration * 1000) / 1000 +
             ') s'
           : s.quick.model}{' '}
         · {s.sourceType} · {s.mode === 'quick' ? s.quick.origin : s.source}
@@ -394,7 +395,16 @@ export function Details({
           'Synthetic verification cases only. Model scope applies. Field validation pending.',
         )}
       </p>
-      {!row && (
+      {row ? (
+        <div className="actions">
+          <button
+            className="outline"
+            onClick={() => downloadComparison(ctx, row, id).catch((e) => set(String(e)))}
+          >
+            <Download /> Markdown
+          </button>
+        </div>
+      ) : (
         <div className="actions">
           <button
             className="outline"

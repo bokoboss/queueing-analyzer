@@ -96,14 +96,79 @@ try {
   }
   await writeFile(out + '/manifest.json', JSON.stringify(manifest, null, 2))
   console.log('C03 checked', run.runId, manifest.files.length, 'archive members')
-  for (const variant of ['A01', 'A01-fixed', 'unstable', 'zero', 'seeded', 'grid']) {
+  for (const variant of [
+    'A01',
+    'A01-fixed',
+    'unstable',
+    'zero',
+    'seeded',
+    'grid',
+    'A02',
+    'A03',
+    'critical',
+    'warm-loss',
+    'censored',
+    'heterogeneous',
+    'imported',
+    'confirmation',
+  ]) {
     const summary = await page.evaluate(async (variant) => {
       const { examples, metrics } = await import('/src/domain.ts')
       const { calculate, compare } = await import('/src/design.ts')
       const project = examples()
       const s = project.scenarios[0]
       let comparison
-      if (variant === 'grid') {
+      if (variant === 'warm-loss') {
+        Object.assign(s.des, { warmup: 4, duration: 10, lossK: 2 })
+        Object.assign(s.des.arrival, { kind: 'observed', times: [-4, -3, 0, 5, 6] })
+      } else if (variant === 'censored') {
+        Object.assign(s.des, { duration: 5, drain: 0, initial: [{ classId: 'car', remaining: 8, lane: 1 }] })
+        Object.assign(s.des.arrival, { kind: 'observed', times: [0, 1, 2] })
+      } else if (variant === 'heterogeneous') {
+        Object.assign(s.des, {
+          lanes: 2,
+          queue: 'shortest',
+          geometry: 'actual',
+          reserve: 1,
+          overhang: 0.5,
+          duration: 60,
+          laneSpecs: [
+            { lane: 1, storage: 8 },
+            { lane: 2, storage: 13, service: { ...s.des.service, mean: 13 } },
+          ],
+          closures: [{ lane: 1, kind: 'pause', start: 3, end: 9 }],
+        })
+        Object.assign(s.des.arrival, { kind: 'observed', times: [0, 0, 1, 1, 2, 2, 4, 7, 11] })
+      } else if (variant === 'imported') {
+        const { guess, sheet, periods } = await import('/src/import.ts')
+        const raw = 'start,end,count_veh\n0,900,125\n900,3600,375'
+        const result = periods(
+          raw,
+          guess(sheet(raw).headers),
+          s,
+          'constant',
+          'count',
+          'A=60,B=40',
+          'Private.xlsx',
+          'PrivateSheet',
+        )
+        s.des.arrival = result.arrival
+        s.demandImport = result.evidence
+        s.sourceType = 'user'
+        s.source = 'Imported synthetic test data'
+      } else if (variant === 'confirmation') {
+        Object.assign(s.des, { replications: 30, precision: 0.05, maxRuns: 600 })
+        Object.assign(s.des.arrival, { kind: 'fixed', count: 30 })
+        s.criterion = {
+          ...s.criterion,
+          metric: 'risk',
+          threshold: 0.4,
+          source: 'Synthetic check only',
+          unit: metrics.risk[0],
+          population: metrics.risk[1],
+        }
+        comparison = await compare([s], s.criterion, { variable: 'service', low: 4, high: 5, increment: 1 })
+      } else if (variant === 'grid') {
         const criterion = {
           ...s.criterion,
           metric: 'peakM',
@@ -124,6 +189,10 @@ try {
         s.mode = 'quick'
         if (variant === 'A01-fixed') s.quick.model = 'M/D/1'
         if (variant === 'unstable') s.quick.lambda = 450
+        if (variant === 'A02') Object.assign(s.quick, { model: 'M/M/c', lambda: 650, c: 2 })
+        if (variant === 'A03') Object.assign(s.quick, { model: 'M/M/1/K', lambda: 450, K: 5 })
+        if (variant === 'critical')
+          Object.assign(s.quick, { model: 'M/M/c', lambda: 0.3, c: 3, enteredRate: 0.1, service: 36000 })
       }
       const run = await calculate(s, variant === 'seeded' ? 2 : 1)
       window.testReport.ctx = {
@@ -159,7 +228,7 @@ try {
     for (const { name, sha256 } of info.files) {
       const bytes = await archive.file(name).async('nodebuffer')
       assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256)
-      if (name.endsWith('.pdf') || name.endsWith('.docx'))
+      if (name.endsWith('.pdf') || name.endsWith('.docx') || name.endsWith('.xlsx'))
         await writeFile(out + '/' + variant + name.slice(name.lastIndexOf('.')), bytes)
     }
     console.log('C03 variant checked', summary.variant, summary.runId)

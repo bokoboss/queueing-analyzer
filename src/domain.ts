@@ -3,7 +3,7 @@ import { quickSchema, exampleQuick, legacy, type QuickResult } from './analytica
 import { desSchema, exampleDes, type DesResult } from './des'
 import type { TraceStep } from './trace'
 
-export const engineVersion = '2.0.0'
+export { engineVersion } from './trace'
 const short = z.string().max(256)
 const text = z.string().max(8000)
 const id = z.string().min(1).max(128)
@@ -43,11 +43,40 @@ export const noCriterion: Criterion = {
   unit: '',
   population: '',
 }
+// Imported observations are evidence. Only the editable DES parameters drive a run.
+const demandImportSchema = z.strictObject({
+  file: short,
+  sheet: short,
+  gate: short,
+  direction: z.enum(['in', 'out']),
+  origin: short,
+  mapping: z.record(short, short),
+  split: text,
+  kind: z.enum(['constant', 'fixed', 'poisson', 'observed', 'platoon']),
+  unit: z.enum(['count', 'rate', 'timestamp']),
+  // Source row, original start, end, value, class, relative start/end, allocated quantity
+  rows: z
+    .array(
+      z.tuple([
+        z.int().positive(),
+        short,
+        short,
+        short,
+        short,
+        z.number(),
+        z.number().nullable(),
+        z.number(),
+      ]),
+    )
+    .max(250000),
+})
+export type DemandImportRecord = z.infer<typeof demandImportSchema>
 export const scenarioSchema = z.strictObject({
   id,
   parentId: short,
   name: short.trim().min(1),
   gateId: short.trim().min(1),
+  referenceLine: short.optional(),
   direction: z.enum(['in', 'out']),
   day: short,
   year: z.int().min(1900).max(3000),
@@ -59,6 +88,7 @@ export const scenarioSchema = z.strictObject({
   sourceType: z.enum(['synthetic', 'survey', 'assumption', 'default', 'user', 'legacy']),
   observedDate: z.union([z.iso.date(), z.literal('')]),
   sources: z.record(short, text),
+  demandImport: demandImportSchema.optional(),
   des: desSchema,
   quick: quickSchema,
   mode: z.enum(['des', 'quick']),
@@ -76,6 +106,7 @@ export const projectSchema = z
     client: short,
     location: short,
     reviewer: short,
+    assessmentDate: z.iso.date().optional(),
     timezone: short.trim().min(1),
     source: text,
     units: z.literal('s, m, veh/h'),
@@ -100,6 +131,15 @@ export interface Run {
   trace: TraceStep[]
 }
 export interface ComparisonRow {
+  inputHash?: string
+  created?: string
+  pairedBaseline?: {
+    runId: string
+    inputHash?: string
+    created?: string
+    scenario: Scenario
+    trace: TraceStep[]
+  }
   name: string
   runId: string
   metric: string
@@ -130,6 +170,7 @@ export function newProject(name: string): Project {
     client: '',
     location: '',
     reviewer: '',
+    assessmentDate: new Date().toLocaleDateString('sv-SE'),
     timezone: 'Asia/Bangkok',
     purpose: '',
     source: '',
@@ -172,10 +213,49 @@ export function examples(en = false): Project {
     ...newProject(en ? 'Example project' : 'โครงการตัวอย่าง'),
     purpose: en ? 'Check proposed storage at a barrier' : 'ตรวจสอบพื้นที่สะสมรถบริเวณหน้าไม้กั้น',
     source: 'Synthetic',
+    assessmentDate: list[0].date,
     scenarios: list,
     activeId: list[0].id,
   }
 }
+export function importMatches(s: Scenario) {
+  const e = s.demandImport,
+    a = s.des.arrival
+  if (
+    !e ||
+    s.mode !== 'des' ||
+    e.gate !== s.gateId ||
+    e.direction !== s.direction ||
+    e.origin !== s.date + 'T' + s.start
+  )
+    return false
+  if (e.kind === 'observed')
+    return (
+      a.kind === 'observed' &&
+      e.rows.length === a.times.length &&
+      e.rows.every((r, i) => r[5] === a.times[i] && r[4] === (a.classIds[i] ?? ''))
+    )
+  return (
+    a.kind === (e.kind === 'platoon' ? 'platoon' : 'profile') &&
+    a.periods.length === e.rows.length &&
+    a.periods.every((p, i) => {
+      const r = e.rows[i]
+      return (
+        p.kind === (e.kind === 'platoon' ? 'constant' : e.kind) &&
+        p.start === r[5] &&
+        p.end === r[6] &&
+        p.value === r[7] &&
+        p.unit === e.unit
+      )
+    })
+  )
+}
+export function rateAtImport(row: DemandImportRecord['rows'][number], unit: DemandImportRecord['unit']) {
+  const end = row[6]
+  if (end == null || Math.round((end - row[5]) * 1000) <= 0) return null
+  return unit === 'rate' ? row[7] : (row[7] * 3600000) / Math.round((end - row[5]) * 1000)
+}
+
 export function parseProject(data: unknown): Project {
   if (Array.isArray(data)) {
     const scenarios = legacy(data).map(({ name, input }): Scenario => ({
@@ -191,7 +271,11 @@ export function parseProject(data: unknown): Project {
       activeId: scenarios[0]?.id,
     })
   }
-  return projectSchema.parse(data && typeof data === 'object' && 'project' in data ? data.project : data)
+  if (data && typeof data === 'object' && 'project' in data) {
+    if ('schemaVersion' in data && data.schemaVersion !== 2) throw Error('UNSUPPORTED_SCHEMA_VERSION')
+    return projectSchema.parse(data.project)
+  }
+  return projectSchema.parse(data)
 }
 export function snapshot(p: Project, s: Scenario): Project {
   return {
@@ -206,7 +290,8 @@ export function timeLabel(s: Scenario, seconds: number, full = false) {
   if (!Number.isFinite(origin + seconds)) return '–'
   const date = new Date(origin + Math.round(seconds * 1000)).toISOString()
   const prefix = full || s.date !== date.slice(0, 10) ? date.slice(0, 10) + ' ' : ''
-  return prefix + date.slice(11, full ? 16 : 19)
+  const length = date.slice(20, 23) !== '000' ? 23 : full && date.slice(17, 19) === '00' ? 16 : 19
+  return prefix + date.slice(11, length)
 }
 export async function inputHash(s: Scenario) {
   const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(s)))

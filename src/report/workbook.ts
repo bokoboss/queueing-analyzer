@@ -55,10 +55,18 @@ function sheet(book: Workbook, data: Table) {
   return tab
 }
 
-/** Independent spreadsheet cross-checks. Cached results are copied from the run, never used as inputs. */
+/** Keep the check complete even when the event sheet is a bounded preview. */
+export function spillCheck(events: number, periods: number) {
+  return events > 0 && events <= rowLimit
+    ? "SUM('Spillback Events'!C2:C" + (events + 1) + ')'
+    : "SUM('Period Results'!J2:J" + (periods + 1) + ')'
+}
+
+// Cache independently evaluated formulas for readers that do not recalculate XLSX.
+
 function checks(book: Workbook, ctx: ReportContext) {
   const { des: d, quick: q } = ctx.run
-  const checks: [string, string, number][] = []
+  const checks: [string, string, number, number][] = []
   if (d) {
     const m = d.metrics
     const sim = book.getWorksheet('Simulation Results')!
@@ -74,26 +82,84 @@ function checks(book: Workbook, ctx: ReportContext) {
         '-' +
         refs.get('rejected'),
       m.residual,
+      m.initial + m.arrivals - m.departures - m.rejected,
     ])
-    if (m.meanWait != null && m.sampleSize)
-      checks.push(['Mean wait (s)', refs.get('sumWait') + '/' + refs.get('sampleSize'), m.meanWait])
-    if (d.intervals.length)
-      checks.push([
+    if (m.meanWait != null && m.sampleSize) {
+      if (d.vehicles.length <= rowLimit) {
+        const ledger = book.getWorksheet('Vehicle Records')!
+        const col = ledger.getColumn(ledger.columnCount)
+        const values = col.values.filter((v): v is number => typeof v === 'number')
+        checks.push([
+          'Mean wait (s)',
+          "AVERAGE('Vehicle Records'!" + col.letter + '2:' + col.letter + (d.vehicles.length + 1) + ')',
+          m.meanWait,
+          values.reduce((a, b) => a + b, 0) / values.length,
+        ])
+      } else
+        checks.push([
+          'Mean wait from totals (s)',
+          refs.get('sumWait') + '/' + refs.get('sampleSize'),
+          m.meanWait,
+          m.sumWait / m.sampleSize,
+        ])
+    }
+    const eventSum = d.intervals.length > 0 && d.intervals.length <= rowLimit
+    checks.push(
+      [
         'Time in exceedance (s)',
-        "SUM('Spillback Events'!C2:C" + (d.intervals.length + 1) + ')',
+        spillCheck(d.intervals.length, m.periods.length),
         m.exceed,
-      ])
+        eventSum
+          ? d.intervals.reduce((a, b) => a + b.duration, 0)
+          : m.periods.reduce((a, b) => a + b.exceed, 0),
+      ],
+      [
+        'Peak length (m)',
+        "MAX('Period Results'!I2:I" + (m.periods.length + 1) + ')',
+        m.peakM,
+        Math.max(...m.periods.map((p) => p.peakM)),
+      ],
+      [
+        'Arrivals (veh)',
+        "SUM('Period Results'!D2:D" + (m.periods.length + 1) + ')',
+        m.arrivals,
+        m.periods.reduce((a, p) => a + p.arrivals, 0),
+      ],
+    )
   }
   if (q) {
     const ref = "'Service Parameters'!B3"
+    const service = book.getWorksheet('Service Parameters')!
+    const mu = Number(service.getCell('B6').value) || 3600 / Number(service.getCell('B3').value)
+    const refs = new Map<string, string>()
+    book
+      .getWorksheet('Analytical Results')!
+      .eachRow((r, i) => refs.set(String(r.getCell(1).value), "'Analytical Results'!B" + i))
     checks.push(
       [
         'Service rate (/h)',
         "IF(ISNUMBER('Service Parameters'!B6),'Service Parameters'!B6,3600/" + ref + ')',
         q.mu,
+        mu,
       ],
-      ['Capacity (/h)', "'Service Parameters'!B4*'Service Parameters'!B5", q.capacity],
+      ['Capacity (/h)', "C2*'Service Parameters'!B5", q.capacity, mu * q.c],
+      ['Offered load ratio', refs.get('lambda') + '/C3', q.rho, q.lambda / (mu * q.c)],
     )
+    if (q.throughput != null && q.utilization != null) {
+      checks.push([
+        'Throughput (/h)',
+        refs.get('utilization') + '*C3',
+        q.throughput,
+        q.utilization * mu * q.c,
+      ])
+      if (q.Wq != null && q.Lq != null)
+        checks.push([
+          'Little Lq (' + q.unit + ')',
+          'C5*' + refs.get('Wq') + '/3600',
+          q.Lq,
+          (q.utilization * mu * q.c * q.Wq) / 3600,
+        ])
+    }
   }
   const data = table(
     'Formula Checks',
@@ -101,10 +167,10 @@ function checks(book: Workbook, ctx: ReportContext) {
     checks.map(([label, , v]) => [label, v, null, null]),
   )
   const tab = sheet(book, data)
-  checks.forEach(([, formula, result], i) => {
+  checks.forEach(([, formula, engine, result], i) => {
     const n = i + 2
     tab.getCell('C' + n).value = { formula, result }
-    tab.getCell('D' + n).value = { formula: 'C' + n + '-B' + n, result: 0 }
+    tab.getCell('D' + n).value = { formula: 'C' + n + '-B' + n, result: result - engine }
   })
 }
 

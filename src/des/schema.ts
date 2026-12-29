@@ -1,4 +1,4 @@
-import { arrivals, laneBudget, limit, platoonSize, tick } from './arrivals'
+import { arrivals, laneBudget, limit, platoonSize, profileClock, tick } from './arrivals'
 import { um } from './scheduler'
 import { desBase } from './types'
 import type { Component, DesInput, Service } from './types'
@@ -118,6 +118,7 @@ export const desSchema = desBase.superRefine((d, ctx) => {
 
   if (a.kind === 'profile' || (a.kind === 'platoon' && a.periods.length)) {
     let last = from
+    const clock = profileClock()
     a.periods.forEach((p, i) => {
       const path = ['arrival', 'periods', i]
       if (tick(p.start) !== last)
@@ -126,8 +127,7 @@ export const desSchema = desBase.superRefine((d, ctx) => {
       if (p.unit === 'count' && !Number.isInteger(p.value)) error([...path, 'value'], 'COUNT_INTEGER')
       if ((p.kind === 'fixed' || a.kind === 'platoon') && p.unit !== 'count')
         error([...path, 'unit'], 'COUNT_REQUIRED')
-      if (a.kind === 'profile')
-        size += p.unit === 'count' ? p.value : Math.ceil((p.value * (tick(p.end) - tick(p.start))) / 3600000)
+      if (a.kind === 'profile') size += clock(p).count
       last = tick(p.end)
     })
     if (last !== end) error(['arrival', 'periods'], 'PERIOD_COVERAGE')

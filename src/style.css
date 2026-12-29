@@ -1027,7 +1027,7 @@ footer {
   }
   .mobile-toggle {
     display: flex;
-    margin-bottom: 12px;
+    order: 4;
   }
   .controls:not(.report-options) {
     display: grid;
@@ -1160,14 +1160,11 @@ footer {
     padding: 8px 13px;
     min-height: 41px;
   }
-  .mobile-toggle {
-    float: right;
-    position: relative;
-    margin-top: -48px;
+  .toolbar .mobile-toggle {
     min-height: 35px;
-    padding: 4px 10px;
+    padding: 4px 8px;
     font-size: 13px;
-    z-index: 1;
+    gap: 6px;
   }
   .workspace {
     width: 100%;

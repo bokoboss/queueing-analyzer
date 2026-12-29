@@ -30,7 +30,12 @@ export interface Section {
 
 export function scenarioOf({ project, run }: ReportContext): Scenario {
   const scenario = project.scenarios.find((s) => s.id === run.scenarioId)
-  if (!scenario || !run[scenario.mode] || run.trace.some((t) => t.runId !== run.runId))
+  if (
+    !scenario ||
+    !run[scenario.mode] ||
+    (run.des && run.des.runId !== run.runId) ||
+    run.trace.some((t) => t.runId !== run.runId)
+  )
     throw new Error('REPORT_RUN_MISMATCH')
   return scenario
 }

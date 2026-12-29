@@ -258,7 +258,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
           >
             <StepForward />
           </button>
-          <time>{timeLabel(s, Math.floor(time))}</time>
+          <time>{timeLabel(s, Math.floor(time * 1000) / 1000)}</time>
           <input
             aria-label={t('เวลาเล่น', 'Playback time')}
             type="range"
@@ -278,6 +278,14 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
           </select>
         </div>
       </section>
+      {time >= Math.round(d.duration * 1000) / 1000 && (
+        <small role="status">
+          {t(
+            'แสดงสถานะหลังสิ้นช่วงวัดผล ตัวชี้วัดคงค่าของช่วงวัด',
+            'Replay is in follow-up. Metrics cover the measurement window.',
+          )}
+        </small>
+      )}
       <section className="panel stats" aria-label={t('ผลตลอดช่วงวัด', 'Measurement period')}>
         {cards.map(({ icon: Icon, label, n, unit, id }) => (
           <button key={id} data-testid={'metric-' + id} onClick={() => inspect(id)}>
@@ -311,7 +319,7 @@ export function Replay({ r, s, en, inspect, rerun, snapshotDetails }: Props) {
       <section className="card panel snapshot">
         <div className="spread wrap">
           <h2>
-            {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, time)}
+            {t('สถานะ ณ เวลา', 'State at')} {timeLabel(s, Math.floor(time * 1000) / 1000)}
           </h2>
           <div className="row wrap">
             <button
@@ -515,17 +523,21 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
             t('สัดส่วนทำงาน', 'Busy fraction'),
             'Q max',
             'X max (m)',
+            'S (m)',
+            t('เกินสูงสุด (ม.)', 'Max excess (m)'),
             t('เวลาล้น (วิ.)', 'Exceed (s)'),
             t('ครั้ง', 'Episodes'),
             t('ออก', 'Out'),
           ]}
           rows={m.lanes.map((l) => [
-            l.lane || 'Shared',
+            l.lane || (s.des.queue === 'shared' ? t('ร่วม', 'Shared') : t('ยังไม่มีช่อง', 'Unassigned')),
             l.open,
             l.working,
             l.utilization,
             l.peakQ,
             l.peakM,
+            l.storage,
+            l.peakExcess,
             l.exceed,
             l.episodes,
             l.departures,
@@ -547,7 +559,9 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
           ]}
           rows={intervals.map((v) => [
             v.name,
-            v.storage,
+            v === m.spill && m.lanes.some((l) => l.storage !== m.storage)
+              ? t('รายช่อง', 'By lane')
+              : v.storage,
             v.peakM,
             v.peakExcess,
             v.maxRatio,
@@ -605,6 +619,8 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
             t('คงเหลือ', 'Residual'),
             'Q max',
             'X max (m)',
+            'S (m)',
+            t('เกินสูงสุด (ม.)', 'Max excess (m)'),
             t('เวลาล้น (วิ.)', 'Exceed (s)'),
           ]}
           row={(p) => [

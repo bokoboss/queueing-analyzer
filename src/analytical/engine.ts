@@ -1,4 +1,5 @@
 import { deterministic, erlang, finite, unlimited } from './distributions'
+import { rates, scaledRate } from './rates'
 import { quickSchema, type QuickInput, type QuickResult } from './schema'
 import { traceResult } from './trace'
 
@@ -59,6 +60,7 @@ export interface Calculation {
   result: QuickResult
   secondMoment?: number
   slack: number
+  spare: number
   loss?: ReturnType<typeof finite>
   md?: ReturnType<typeof deterministic>
   erlang?: ReturnType<typeof erlang>
@@ -70,14 +72,9 @@ export interface Calculation {
 function compute(x: QuickInput, summaryOnly = false): Calculation {
   const loss = x.model.endsWith('/K')
   const c = x.independent ? 1 : x.c
-  const lambda = x.independent ? x.lambda / x.c : x.lambda
-  // Preserve direct rate input at the stability boundary. For example
-  // 3600 / (3600 / 367) would make an exactly critical system seem stable.
-  const mu = x.enteredRate ?? 3600 / x.service
-  const capacity = c * mu
-  const rho = lambda / capacity
-  const slack = (capacity - lambda) / capacity
-  const stable = loss || lambda < capacity
+  const load = rates(x)
+  const { lambda, mu, capacity, rho, slack, spare } = load
+  const stable = loss || spare > 0
   const scope = x.independent ? 'per lane (1–' + x.c + ')' : 'system'
   const result: QuickResult = {
     trace: [],
@@ -107,13 +104,13 @@ function compute(x: QuickInput, summaryOnly = false): Calculation {
     warnings: [],
     ...assumptions(x, loss, stable),
   }
-  const calculation: Calculation = { result, slack }
+  const calculation: Calculation = { result, slack, spare }
   if (!stable) {
     result.warnings.push('NO_STEADY_STATE')
     return calculation
   }
   if (loss) {
-    const f = (calculation.loss = finite(lambda, mu, c, x.K))
+    const f = (calculation.loss = finite(load, c, x.K, summaryOnly))
     result.Pblock = f.Pblock
     result.Pwait = f.Pwait
     result.utilization = f.utilization
@@ -141,7 +138,7 @@ function compute(x: QuickInput, summaryOnly = false): Calculation {
     result.P0 = slack
     result.Pwait = rho
     if (!summaryOnly && (sd === 0 || lambda === 0)) {
-      const d = (calculation.md = deterministic(rho, slack))
+      const d = (calculation.md = deterministic(load))
       result.pn = d.pn
       result.pq = d.pq
       result.qTail = d.qTail
@@ -149,11 +146,11 @@ function compute(x: QuickInput, summaryOnly = false): Calculation {
       result.quantiles = d.quantiles
     }
   } else {
-    const e = (calculation.erlang = erlang(lambda, mu, c))
+    const e = (calculation.erlang = erlang(load, c))
     result.Pwait = e.C
-    result.Wq = (3600 * e.C) / (capacity - lambda)
+    result.Wq = (3600 * e.C) / spare
     if (!summaryOnly) {
-      const d = (calculation.unlimited = unlimited(lambda, mu, c, e.C))
+      const d = (calculation.unlimited = unlimited(load, c, e.C))
       result.P0 = d.pn[0]
       result.pn = d.pn
       result.pq = d.pq
@@ -198,9 +195,12 @@ export function sensitivity(input: QuickInput): SensitivityPoint[][] {
   const x = quickSchema.parse(input)
   const multi = x.model.startsWith('M/M/')
   const model = multi ? (x.model.endsWith('/K') ? 'M/M/c/K' : 'M/M/c') : x.model
-  const base = x.lambda || (x.c * 3600) / x.service
-  const rates = [
-    ...new Set([...(x.lambda ? [] : [0]), ...[0.1, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.2].map((f) => base * f)]),
+  const base = x.lambda || rates(x).totalCapacity
+  const demands = [
+    ...new Set([
+      ...(x.lambda ? [] : [0]),
+      ...[10, 25, 50, 75, 90, 100, 110, 120].map((pct) => scaledRate(base, pct)),
+    ]),
   ]
   const channels = multi
     ? [
@@ -221,7 +221,7 @@ export function sensitivity(input: QuickInput): SensitivityPoint[][] {
       ].sort((a, b) => a - b)
     : [1]
   return channels.map((c) =>
-    rates.map((lambda) => {
+    demands.map((lambda) => {
       const candidate = { ...x, model, c, lambda }
       if (!quickSchema.safeParse(candidate).success)
         return { input: candidate, state: 'invalid', values: { Wq: null, Lq: null, W: null, L: null } }

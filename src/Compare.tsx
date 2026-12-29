@@ -1,23 +1,13 @@
 import { useState } from 'react'
 import { Download, Plus, Search, SlidersHorizontal } from 'lucide-react'
-import { metrics, type Criterion, type Scenario, type ComparisonRow, type Metric } from './domain'
-import { optimum, type Grid, gridValues } from './design'
+import type { Criterion, Scenario, ComparisonRow, Metric } from './domain'
+import { appliedGrid, freshCriterion, optimum, type Grid, gridValues } from './design'
 import { Field, Num, Select, Table, Warning, translate } from './ui'
 import { display } from './trace'
 import { csv } from './report'
 import { saveBlob } from './store'
 
-export function Compare({
-  s,
-  en,
-  rows,
-  evaluate,
-  add,
-  inspect,
-  busy,
-  edit,
-  excluded,
-}: {
+interface ComparisonProps {
   excluded: number
   s: Scenario
   en: boolean
@@ -27,11 +17,15 @@ export function Compare({
   inspect: (a: ComparisonRow) => void
   busy: boolean
   edit: () => void
-}) {
+}
+export function Compare(props: ComparisonProps) {
+  return <ComparisonForm key={props.s.id} {...props} />
+}
+function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, excluded }: ComparisonProps) {
+  const applied = appliedGrid(rows)
   const t = translate(en),
     [c, change] = useState(s.criterion),
-    [g, grid] = useState<Grid>({ variable: 'service', low: 3, high: 8, increment: 1 }),
-    [search, open] = useState(false)
+    [g, grid] = useState<Grid>(applied ?? { variable: 'service', low: 3, high: 8, increment: 1 })
   const names: Record<Metric, string> = {
     none: t('ยังไม่กำหนดเกณฑ์', 'No criterion'),
     peakM: t('ระยะสูงสุดทุกรอบ', 'Largest peak'),
@@ -59,7 +53,10 @@ export function Compare({
   }
   const des = s.mode === 'des',
     actualGrid = rows.some((a) => a.testValue != null)
-  const common = rows.length && rows.every((r) => r.summary.storage === rows[0].summary.storage)
+  const common =
+    rows.length &&
+    rows[0].summary.storage != null &&
+    rows.every((r) => r.summary.storage === rows[0].summary.storage)
   const max =
     Math.max(
       1,
@@ -67,14 +64,26 @@ export function Compare({
     ) * 1.13
   const best = optimum(rows, g.variable)
   const ready =
-    c.metric === 'none' || (c.source.trim() && c.threshold >= 0 && (c.metric !== 'risk' || c.threshold <= 1))
+    c.metric === 'none' ||
+    (c.source.trim() &&
+      c.source.length <= 256 &&
+      Number.isFinite(c.threshold) &&
+      c.threshold >= 0 &&
+      (c.metric !== 'risk' || c.threshold <= 1))
   let valid = true
   try {
     gridValues(g)
   } catch {
     valid = false
   }
-  const changed = rows.length > 0 && JSON.stringify(rows[0].scenario.criterion) !== JSON.stringify(c)
+  const changed =
+    rows.length > 0 &&
+    (JSON.stringify(rows[0].scenario.criterion) !== JSON.stringify(c) ||
+      (applied &&
+        (g.variable !== applied.variable ||
+          g.low !== applied.low ||
+          g.high !== applied.high ||
+          g.increment !== applied.increment)))
   function download() {
     const data = {
       name: 'Comparison',
@@ -91,6 +100,25 @@ export function Compare({
         'percent',
         'assessment',
         'runId',
+        'inputHash',
+        'pairedBaselineHash',
+        'source',
+        'review',
+        'threshold',
+        'operator',
+        'population',
+        'lower95',
+        'upper95',
+        'reason',
+        'gridVariable',
+        'gridLow',
+        'gridHigh',
+        'gridIncrement',
+        'testValue',
+        'baselineRunId',
+        'baselineValue',
+        'phase',
+        'replications',
       ],
       rows: rows.map((r) => [
         r.name,
@@ -105,6 +133,25 @@ export function Compare({
         r.percent,
         r.assessment,
         r.runId,
+        r.inputHash ?? null,
+        r.pairedBaseline?.inputHash ?? null,
+        r.scenario.criterion.source,
+        r.scenario.criterion.status,
+        r.scenario.criterion.metric === 'none' ? null : r.scenario.criterion.threshold,
+        r.scenario.criterion.metric === 'none' ? null : r.scenario.criterion.operator,
+        r.scenario.criterion.population,
+        r.ci?.[0] ?? null,
+        r.ci?.[1] ?? null,
+        r.reason,
+        applied?.variable ?? null,
+        applied?.low ?? null,
+        applied?.high ?? null,
+        applied?.increment ?? null,
+        r.testValue ?? null,
+        r.trace.find((t) => t.stepId === 'delta')?.operands.baselineRunId ?? null,
+        r.trace.find((t) => t.stepId === 'delta')?.operands.b ?? null,
+        r.trace.find((t) => t.stepId === 'delta')?.operands.phase ?? null,
+        r.scenario.mode === 'des' ? r.scenario.des.replications : null,
       ]),
     }
     saveBlob(new Blob([csv(data, rows[0].runId)], { type: 'text/csv' }), 'comparison.csv')
@@ -125,7 +172,7 @@ export function Compare({
         <Select
           name={t('ตัวชี้วัด', 'Metric')}
           value={c.metric}
-          set={(metric) => change({ ...c, metric, unit: metrics[metric][0], population: metrics[metric][1] })}
+          set={(metric) => change(freshCriterion(metric))}
           items={
             Object.fromEntries(
               Object.entries(names).filter(([key]) => key === 'none' || des !== ['Wq', 'Lq'].includes(key)),
@@ -142,7 +189,7 @@ export function Compare({
             />
             <Num
               name={t('ค่าที่กำหนด', 'Threshold')}
-              unit={c.unit}
+              unit={c.metric === 'Lq' ? s.quick.unit : c.unit}
               value={c.threshold}
               set={(threshold) => change({ ...c, threshold })}
             />
@@ -157,6 +204,17 @@ export function Compare({
               set={(status) => change({ ...c, status })}
               items={{ draft: t('ร่าง', 'Draft'), reviewed: t('ทบทวนแล้ว', 'Reviewed') }}
             />
+            {c.source.length > 256 && (
+              <Warning>{t('ที่มาและฉบับยาวเกิน 256 ตัวอักษร', 'Source exceeds 256 characters.')}</Warning>
+            )}
+            {c.metric === 'risk' && (
+              <small>
+                {t(
+                  'ใช้สัดส่วน 0 ถึง 1 และขอบบน Wilson 95%',
+                  'Use a fraction from 0 to 1. The upper 95% Wilson bound controls acceptance.',
+                )}
+              </small>
+            )}
           </>
         ) : (
           <p>
@@ -177,7 +235,6 @@ export function Compare({
               value={g.variable}
               items={variables}
               set={(variable) => {
-                open(false)
                 grid({
                   variable,
                   ...{
@@ -196,7 +253,6 @@ export function Compare({
                   name={[t('เริ่ม', 'Min'), t('สิ้นสุด', 'Max'), t('ขั้น', 'Step')][i]}
                   value={g[k]}
                   set={(n) => {
-                    open(false)
                     grid({ ...g, [k]: n })
                   }}
                 />
@@ -214,7 +270,6 @@ export function Compare({
               className="primary full"
               disabled={c.metric === 'none' || !ready || busy || !valid}
               onClick={() => {
-                open(true)
                 evaluate(c, g)
               }}
             >
@@ -226,10 +281,18 @@ export function Compare({
             )}
             <small>
               {t(
-                'กรณีสุ่มจะคัดกรองในชุดนำร่อง แล้วยืนยันอิสระเพียงหนึ่งตัวเลือกตามจำนวนรอบที่ตั้งไว้',
-                'Stochastic grids screen on pilot streams, then independently confirm a single candidate at the fixed sample size.',
+                'ผลสุ่มคัดกรองในชุดนำร่อง แล้วยืนยันอิสระหนึ่งตัวเลือก กรณีความเสี่ยงใช้จำนวนรอบที่มากกว่าระหว่างค่าที่ตั้งและค่าประมาณจากชุดนำร่อง ภายในเพดานที่ระบุ',
+                'Pilot screening selects one candidate for independent confirmation. Risk confirmation uses the larger of the configured and pilot-estimated counts, subject to the run cap.',
               )}
             </small>
+            {g.variable === 'storage' && !['none', 'risk', 'exceed'].includes(c.metric) && (
+              <small>
+                {t(
+                  'เกณฑ์นี้ไม่วัดการล้นพื้นที่ ต้องตรวจเวลาเกินหรือโอกาสล้นเพื่อหาระยะที่รองรับแถวได้',
+                  'This metric does not test spillback. Check exceedance duration or risk before choosing storage.',
+                )}
+              </small>
+            )}
             <small>
               {t(
                 'ใช้เกณฑ์เดียวกันทั้งชุด ค่าที่ดีที่สุดจำกัดเฉพาะจุดที่ทดสอบ',
@@ -246,12 +309,12 @@ export function Compare({
         {changed && (
           <Warning>
             {t(
-              'เกณฑ์ที่แก้ยังไม่ถูกนำไปใช้ โปรดเปรียบเทียบใหม่',
-              'Unapplied criteria. Compare again to update results.',
+              'ยังไม่ใช้เกณฑ์หรือช่วงค้นหาที่แก้ไข โปรดเปรียบเทียบหรือค้นหาใหม่',
+              'Unapplied criterion or search range. Compare or scan again to update results.',
             )}
           </Warning>
         )}
-        {rows.length > 0 && (
+        {rows.length > 0 && !changed && (
           <>
             <section className="card panel bars">
               <div className="spread wrap">
@@ -292,7 +355,7 @@ export function Compare({
                 <h2>
                   {t('ผลการวิเคราะห์', 'Analysis')} · {rows.length} {t('ทางเลือก', 'alternatives')}
                 </h2>
-                <button onClick={download}>
+                <button onClick={download} disabled={busy}>
                   <Download />
                   {t('ส่งออกตาราง', 'Export CSV')}
                 </button>
@@ -300,7 +363,7 @@ export function Compare({
               <Table
                 head={[
                   t('ทางเลือก', 'Option'),
-                  t('บริการ (s)', 'Service (s)'),
+                  t('บริการฐาน (s)', 'Base service (s)'),
                   t('รอเฉลี่ย (s)', 'Wait (s)'),
                   ...(des ? [t('สูงสุด (m)', 'Peak (m)'), t('ล้นเฉลี่ย (min)', 'Exceed (min)')] : []),
                   (names[rows[0].metric as Metric] ?? rows[0].metric) + ' (' + rows[0].unit + ')',
@@ -333,7 +396,31 @@ export function Compare({
                   'First row is baseline. No relative change for zero baseline. Exceedance is mean total duration per run.',
                 )}
               </p>
-              {actualGrid && search && !changed && (
+              {rows.some((r) => r.ci) && (
+                <p>
+                  {t(
+                    'วงเล็บแสดงช่วงความเชื่อมั่น 95% ใช้ขอบบนพิจารณาเกณฑ์',
+                    'Brackets show 95% confidence intervals. The upper bound controls acceptance.',
+                  )}
+                </p>
+              )}
+              {rows.some((r) => r.reason.includes('INDEPENDENT_CONFIRMATION')) && (
+                <p>
+                  {t(
+                    'ผลยืนยันเทียบกรณีฐานที่คำนวณซ้ำด้วยชุดยืนยันเดียวกัน ค่าอ้างอิงแสดงเป็น x0',
+                    'Confirmation differences use the baseline rerun on the same confirmation streams, marked x0.',
+                  )}
+                </p>
+              )}
+              {des && rows.some((r) => r.runId && r.summary.storage == null) && (
+                <p>
+                  {t(
+                    'ระยะจัดเก็บแยกรายช่อง ให้ตรวจรายละเอียดรายช่องในวิธีคำนวณ',
+                    'Storage varies by lane. See lane results in calculation details.',
+                  )}
+                </p>
+              )}
+              {actualGrid && (
                 <div className="notice">
                   {best ? (
                     <div className="spread wrap">

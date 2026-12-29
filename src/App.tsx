@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   noCriterion,
+  engineVersion,
   examples,
   projectSchema,
   scenarioSchema,
@@ -264,13 +265,14 @@ export function App() {
     (comparison
       ? {
           project,
+          comparison: rows,
           run: {
             scenarioId: comparison.scenario.id,
             runId: comparison.runId,
             trace: comparison.trace,
-            inputHash: '',
-            created: '',
-            engineVersion: '2.0.0',
+            inputHash: comparison.inputHash ?? '',
+            created: comparison.created ?? '',
+            engineVersion,
           },
           en,
         }
@@ -480,15 +482,20 @@ export function App() {
                     {view === 'quick' ? t('คำนวณ', 'Calculate') : t('เริ่มจำลอง', 'Run simulation')}
                   </button>
                 )}
+                {view === 'des' && (
+                  <button
+                    className="mobile-toggle outline"
+                    aria-expanded={mobile}
+                    aria-label={t('ตั้งค่าการจำลอง', 'Simulation settings')}
+                    onClick={() => toggle(!mobile)}
+                  >
+                    <Settings2 />
+                    {t('ตั้งค่าการจำลอง', 'Settings')}
+                    <ChevronDown />
+                  </button>
+                )}
               </div>
             </section>
-            {view === 'des' && (
-              <button className="mobile-toggle outline" onClick={() => toggle(!mobile)}>
-                <Settings2 />
-                {t('ตั้งค่าการจำลอง', 'Simulation settings')}
-                <ChevronDown />
-              </button>
-            )}
             {(issue || error || !valid) && (
               <Warning>
                 {issue ||

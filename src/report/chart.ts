@@ -73,8 +73,19 @@ export function chartSvg(ctx: ReportContext) {
   let title = ''
   if (d) {
     const m = d.metrics
+    const duration = Math.round(s.des.duration * 1000) / 1000
+    const cycle = Math.round(s.des.arrival.cycle * 1000) / 1000
+    // A cropped first cycle must not hide a later peak, offset platoon or longer overrun.
     const end =
-      s.des.arrival.kind === 'platoon' ? Math.min(s.des.duration, s.des.arrival.cycle) : s.des.duration
+      s.des.arrival.kind === 'platoon' &&
+      s.des.arrival.offset === 0 &&
+      !s.des.closures.length &&
+      !s.des.arrival.backgroundRate &&
+      !d.statistics.random &&
+      (m.peakTime ?? 0) < cycle &&
+      (m.spill.first == null || m.spill.first < cycle)
+        ? Math.min(duration, cycle)
+        : duration
     const states = d.history.filter((r) => r.time >= 0 && r.time < end && r.end > r.time)
     const x = (time: number) => px(x0 + ((x1 - x0) * time) / end)
     const max = states.reduce((a, r) => Math.max(a, r.x), m.storage)

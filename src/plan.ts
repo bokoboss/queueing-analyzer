@@ -1,5 +1,6 @@
 import type { DesInput, HistoryRow, Vehicle } from './des/types'
 import { display } from './trace'
+import { um, metres } from './des/scheduler'
 
 type C = CanvasRenderingContext2D
 function rect(c: C, x: number, y: number, w: number, h: number, r: number, color: string | CanvasGradient) {
@@ -187,21 +188,25 @@ export function paint(
     }
     const cars = lanes.get(lane.lane) ?? []
     let distance =
-      lane.lane === 0 && d.queue === 'shared' ? d.splitDistance : d.geometry === 'actual' ? -d.overhang : 0
+      lane.lane === 0 && d.queue === 'shared'
+        ? um(d.splitDistance)
+        : d.geometry === 'actual'
+          ? -um(d.overhang)
+          : 0
     const pitch = d.geometry === 'pitch'
     for (let j = 0; j < cars.length; j++) {
       const v = cars[j],
-        len = pitch ? d.pitch : v.length
-      if (j && !pitch) distance += v.gap
-      distance += len
+        len = metres(um(pitch ? d.pitch : v.length))
+      if (j && !pitch) distance += um(v.gap)
+      distance += um(len)
       const paintColor =
-        distance - lane.storage > 1e-7
+        distance > um(lane.storage)
           ? '#e58a60'
           : j === 0 && lane.serving
             ? '#417f70'
             : ['#faf9f5', '#afbfbc', '#faf9f5', '#8eafa6'][j % 4]
       const body = pitch ? Math.min(len * 0.93, v.length) : len
-      const x = at(distance) + (len - body) * ppm - Math.min(len * ppm * 0.8, 70) * move
+      const x = at(metres(distance)) + (len - body) * ppm - Math.min(len * ppm * 0.8, 70) * move
       if (x > W) continue
       if (x + body * ppm < 0) break
       car(
@@ -234,8 +239,15 @@ export function paint(
     }
     if (L > 1 || lane.state !== 'open')
       label(
-        (lane.lane ? 'L' + lane.lane : en ? 'Shared' : 'ร่วม') +
-          (lane.state === 'open' ? '' : ' · ' + lane.state),
+        (lane.lane
+          ? 'L' + lane.lane
+          : d.queue !== 'shared'
+            ? en
+              ? 'Unassigned'
+              : 'ยังไม่มีช่อง'
+            : en
+              ? 'Shared'
+              : 'ร่วม') + (lane.state === 'open' ? '' : ' · ' + lane.state),
         W - 7,
         mid - 20,
         '#193f36',
@@ -245,11 +257,13 @@ export function paint(
   })
   line(c, G, top - 31, G, bottom + 14, '#75887b')
   for (const [i, b] of d.boundaries.entries()) {
-    const a = at(Math.max(0, b.distance - d.reserve))
+    const a = at(metres(um(b.distance) - um(d.reserve)))
     line(c, a, top - 6, a, bottom, '#875d23', [2, 3], 1.25)
     label(b.name, a, bottom + 42 + 16 * (i % 2), '#835923', 'center', 100)
   }
-  const primary = row.lanes.find((l) => l.excess === row.excess) ?? row.lanes[0],
+  const primary = row.lanes.reduce((a, b) =>
+      b.excess > a.excess || (b.excess === a.excess && b.x > a.x) ? b : a,
+    ),
     s = at(primary.storage),
     x = at(primary.x)
   const dim = (a: number, b: number, v: string, clr: string) => {

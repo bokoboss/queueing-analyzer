@@ -57,8 +57,7 @@ function Controls({ input: x, onChange, run, en }: QuickProps) {
   const hourly = units + t('/ชม.', '/h')
   const num = (key: 'lambda' | 'c' | 'service' | 'sd' | 'K', title: string, unit: string) => {
     const reciprocal = key === 'service' && asRate
-    const value =
-      reciprocal && x.service > 0 ? (x.enteredRate ?? Number((3600 / x.service).toPrecision(14))) : x[key]
+    const value = reciprocal && x.service > 0 ? (x.enteredRate ?? 3600 / x.service) : x[key]
     return (
       <Field
         name={title}
@@ -291,7 +290,10 @@ function Probability({
         },
       ],
     })
-    chart.on('click', () => inspect(id))
+    chart.on('click', (event) => {
+      const index = event.dataIndex
+      inspect(index >= 0 && index < data.length ? id + '.' + index : id)
+    })
     return () => {
       resize.disconnect()
       chart.dispose()
@@ -347,7 +349,13 @@ function Probability({
         <summary>{t('ดูค่าความน่าจะเป็นรายสถานะ', 'State probability table')}</summary>
         <Table
           head={[symbol + ' (' + unit + ')', t('ความน่าจะเป็น', 'Probability')]}
-          rows={ordered.map((v, i) => [labels[i], String(v)])}
+          rows={ordered.map((v, i) => [
+            <button className="q-link" onClick={() => inspect(i < data.length ? id + '.' + i : id)}>
+              {symbol} {i < data.length ? '= ' : ''}
+              {labels[i]}
+            </button>,
+            String(v),
+          ])}
         />
       </details>
     </section>
@@ -426,6 +434,14 @@ function Sensitivity({
         {' · '}
         {t('ไม่เสถียร', 'Unstable')} = ∞ · {t('นอกเงื่อนไข', 'Outside model')} = —
       </p>
+      {input.independent && (
+        <p className="q-hint">
+          {t(
+            'λ คืออัตรารวม ผลแต่ละช่องตารางเป็นค่าต่อแถวเมื่อแบ่งรถแบบสุ่มเท่า ๆ กัน',
+            'λ is total demand. Each cell describes a single queue after uniform random splitting.',
+          )}
+        </p>
+      )}
       <div className="table-wrap" tabIndex={0}>
         <table>
           <thead>
