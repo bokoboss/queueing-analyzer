@@ -6,6 +6,7 @@ import { serviceMoments } from './des'
 import { type Scenario, type Project, scenarioSchema, rateAtImport } from './domain'
 import { translate, Field, Num, Select, Dialog, Warning, Table, type Translate } from './ui'
 import { display } from './trace'
+import { importedSourcePrefix, scenarioLabel } from './scenarioLabel'
 import { excel, guess, sheet, periods, type Mapping, type ImportKind } from './import'
 
 interface Settings {
@@ -773,7 +774,11 @@ export function Metadata({
       </div>
       <h3>{t('ทางเลือกและจุดบริการ', 'Scenario and facility')}</h3>
       <div className="formgrid">
-        {f('name', t('ชื่อทางเลือก', 'Scenario'))}
+        <Field
+          name={t('ชื่อทางเลือก', 'Scenario')}
+          value={scenarioLabel(a, en)}
+          set={(name) => edit({ ...a, name })}
+        />
         {f('gateId', t('ประตู', 'Gate'))}
         {f('referenceLine', t('แนวอ้างอิงตำแหน่งหยุดรถ', 'Stop line reference'))}
         <Select
@@ -1032,10 +1037,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
                 ...s,
                 des: { ...s.des, arrival: res.arrival },
                 demandImport: res.evidence,
-                source:
-                  s.sourceType === 'synthetic'
-                    ? 'Imported demand · other parameters from ' + s.source
-                    : s.source,
+                source: s.sourceType === 'synthetic' ? importedSourcePrefix + s.source : s.source,
                 sources: {
                   ...s.sources,
                   arrival:

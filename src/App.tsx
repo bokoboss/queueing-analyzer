@@ -29,9 +29,11 @@ import {
   type ComparisonRow,
   type Criterion,
 } from './domain'
-import { restore, persist } from './store'
+import { restore, persist, getPreference, setPreference } from './store'
 import { translate, Warning } from './ui'
 import { Projects } from './Projects'
+import { Brand, DemoNotice, Welcome } from './Welcome'
+import { scenarioLabel, usesGateTemplate } from './scenarioLabel'
 import { Advanced, Inputs, DemandImport, Metadata, validation } from './Inputs'
 import { Replay } from './Replay'
 import type { TraceStep } from './trace'
@@ -45,9 +47,10 @@ import type { Grid } from './design'
 type View = 'des' | 'quick' | 'compare' | 'report'
 type Modal = 'projects' | 'advanced' | 'import' | 'meta' | 'details' | 'export' | ''
 export function App() {
-  const [en, language] = useState(() => localStorage.getItem('qa2.lang') === 'en'),
+  const [en, language] = useState(() => getPreference('qa2.lang') === 'en'),
     t = translate(en)
-  const [p, setProject] = useState<Project>(),
+  // undefined while restoring, null when the user has not chosen a project.
+  const [p, setProject] = useState<Project | null>(),
     [view, tab] = useState<View>('des'),
     [modal, popup] = useState<Modal>(''),
     [initial, setInitial] = useState('')
@@ -133,12 +136,18 @@ export function App() {
     let live = true
     restore()
       .then((q) => {
-        if (live) open(q ?? examples(en), !q || q.scenarios.every((x) => x.sourceType === 'synthetic'))
+        if (!live) return
+        if (q)
+          open(
+            q,
+            q.scenarios.every((x) => x.sourceType === 'synthetic'),
+          )
+        else setProject(null)
       })
       .catch(() => {
         if (live) {
           saveFail(true)
-          open(examples(en), true)
+          setProject(null)
         }
       })
     return () => {
@@ -148,7 +157,7 @@ export function App() {
   }, [])
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'th'
-    localStorage.setItem('qa2.lang', en ? 'en' : 'th')
+    setPreference('qa2.lang', en ? 'en' : 'th')
   }, [en])
   useEffect(() => {
     if (!p || !projectSchema.safeParse(p).success) return
@@ -161,19 +170,68 @@ export function App() {
     const id = setTimeout(() => note(''), 4000)
     return () => clearTimeout(id)
   }, [notice])
-  if (!p)
+  if (p === undefined)
     return (
       <main>
         <p>{t('กำลังเปิดโครงการ', 'Loading project')}…</p>
       </main>
     )
-  const project = p
-  const valid = projectSchema.safeParse(project).success,
-    issue = s ? validation(s, en) : ''
   function projects(action = '') {
     setInitial(action)
     popup('projects')
   }
+  const loadExample = () => open(examples(en), true)
+  const languageButton = (
+    <button
+      data-testid="language"
+      aria-label={en ? 'EN · Language' : 'TH · ภาษา'}
+      onClick={() => language(!en)}
+    >
+      {en ? 'EN' : 'TH'}
+      <ChevronDown size={13} />
+    </button>
+  )
+  const storageWarning = saveError && (
+    <Warning>
+      {t('ไม่สามารถบันทึกในเบราว์เซอร์ โปรดสำรอง JSON', 'Browser storage unavailable. Back up JSON.')}
+    </Warning>
+  )
+  const projectDialog = modal === 'projects' && (
+    <Projects p={p} en={en} close={close} open={open} initial={initial} />
+  )
+  const footer = (
+    <footer>
+      {p && (
+        <span>
+          Queueing Analyzer {engineVersion}　·　{t('รอตรวจสอบภาคสนาม', 'Field validation pending')}
+        </span>
+      )}
+      <span className="credit" lang="en">
+        Orchestrated by <strong>KITTIPAT TANGITTINUNT</strong>
+      </span>
+      {run && <span>{run.runId}</span>}
+    </footer>
+  )
+  if (!p)
+    return (
+      <>
+        <header className="top welcome-top">
+          <div className="brand">
+            <Brand />
+          </div>
+          <div className="row tools">{languageButton}</div>
+        </header>
+        <main className="welcome-main">
+          {storageWarning}
+          <Welcome en={en} create={() => projects('new')} load={() => projects()} demo={loadExample} />
+          {footer}
+        </main>
+        {projectDialog}
+      </>
+    )
+  const project = p
+  const valid = projectSchema.safeParse(project).success,
+    issue = s ? validation(s, en) : ''
   function update(a: Scenario, b = project) {
     clear()
     setProject(snapshot(b, a))
@@ -277,19 +335,11 @@ export function App() {
           en,
         }
       : undefined)
-  const loadExample = () => open(examples(en), true)
   return (
     <>
       <header className="top">
         <button className="brand" onClick={() => projects()}>
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <strong>
-            Queueing Analyzer<sup>2.0</sup>
-          </strong>
+          <Brand />
         </button>
         <nav>
           {(Object.keys(nav) as View[]).map((v) => (
@@ -323,14 +373,7 @@ export function App() {
           >
             <Save />
           </button>
-          <button
-            data-testid="language"
-            aria-label={en ? 'EN · Language' : 'TH · ภาษา'}
-            onClick={() => language(!en)}
-          >
-            {en ? 'EN' : 'TH'}
-            <ChevronDown size={13} />
-          </button>
+          {languageButton}
         </div>
       </header>
       <main>
@@ -339,11 +382,7 @@ export function App() {
             {notice}
           </div>
         )}
-        {saveError && (
-          <Warning>
-            {t('ไม่สามารถบันทึกในเบราว์เซอร์ โปรดสำรอง JSON', 'Browser storage unavailable. Back up JSON.')}
-          </Warning>
-        )}
+        {storageWarning}
         {!s ? (
           <section className="blank panel">
             <h1>{p.name}</h1>
@@ -359,7 +398,7 @@ export function App() {
                 {t('สร้างทางเลือก', 'New scenario')}
               </button>
               <button className="outline" onClick={loadExample}>
-                G08 · {t('เปิดตัวอย่าง', 'Open example')}
+                {t('เปิดตัวอย่างหน้าไม้กั้น', 'Open gate example')}
               </button>
             </div>
           </section>
@@ -393,6 +432,7 @@ export function App() {
                 <div className="row tight">
                   <select
                     data-testid="scenario"
+                    className={usesGateTemplate(s) ? 'example-select' : undefined}
                     aria-label={t('ทางเลือก', 'Scenario')}
                     value={s.id}
                     disabled={!valid || !!busy}
@@ -421,7 +461,7 @@ export function App() {
                   >
                     {p.scenarios.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {x.name}
+                        {scenarioLabel(x, en)}
                       </option>
                     ))}
                   </select>
@@ -496,6 +536,7 @@ export function App() {
                 )}
               </div>
             </section>
+            {s.sourceType === 'synthetic' && <DemoNotice s={s} en={en} create={() => projects('new')} />}
             {(issue || error || !valid) && (
               <Warning>
                 {issue ||
@@ -596,14 +637,11 @@ export function App() {
                   </section>
                 ))}
             </div>
-            <footer>
-              <span>Queueing Analyzer 2.0　·　{t('รอตรวจสอบภาคสนาม', 'Field validation pending')}</span>
-              <span>{run?.runId}</span>
-            </footer>
           </>
         )}
+        {footer}
       </main>
-      {modal === 'projects' && <Projects p={p} en={en} close={close} open={open} initial={initial} />}
+      {projectDialog}
       {s && modal === 'advanced' && <Advanced s={s} en={en} change={update} close={close} />}
       {s && modal === 'import' && <DemandImport s={s} en={en} change={update} close={close} />}
       {s && modal === 'meta' && (

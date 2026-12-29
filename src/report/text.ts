@@ -4,6 +4,7 @@ import { RNG_NAME, streams } from '../des/random'
 import { scenarioOf, selectedSteps, table, fields } from './types'
 import { report, reportTitle } from './model'
 import { activeInputs } from './register'
+import { rowLabel } from '../scenarioLabel'
 
 function escapeCell(v: Cell) {
   // Spreadsheet importers may strip whitespace, control characters and BOMs before type inference.
@@ -75,7 +76,12 @@ export function comparisonMarkdown(ctx: ReportContext, row: ComparisonRow, metri
   const id = row.trace.find((t) => t.stepId === 'delta')?.operands.baselineRunId
   const base = row.pairedBaseline ?? ctx.comparison?.find((b) => b.runId === id)
   const contents = [
-    '# ' + (en ? 'Alternative calculation' : 'วิธีคำนวณทางเลือก') + ' · ' + md(row.name) + ' · ' + md(metric),
+    '# ' +
+      (en ? 'Alternative calculation' : 'วิธีคำนวณทางเลือก') +
+      ' · ' +
+      md(rowLabel(row, en)) +
+      ' · ' +
+      md(metric),
     'Queueing Analyzer ' + engineVersion + ' · ' + md(ctx.project.name) + ' · rev ' + ctx.project.revision,
     md(s.gateId) + ' / ' + s.direction + ' · ' + s.date + ' ' + s.start + ' · ' + md(ctx.project.timezone),
     'scenarioId ' +

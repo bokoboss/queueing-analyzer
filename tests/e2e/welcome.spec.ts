@@ -1,0 +1,159 @@
+import { test, expect, type Page } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
+import { writeFile } from 'node:fs/promises'
+
+const credit = 'Orchestrated by KITTIPAT TANGITTINUNT'
+const labels = [
+  'กรณีฐาน — บริการ 8 วินาที/คัน',
+  'ทางเลือกที่ 1 — บริการ 6 วินาที/คัน',
+  'ทางเลือกที่ 2 — บริการ 4 วินาที/คัน',
+  'ทางเลือกที่ 3 — บริการ 3 วินาที/คัน',
+]
+const options = (page: Page) => page.getByTestId('scenario').locator('option')
+const save = async (page: Page) => {
+  await page.getByTestId('save').click()
+  await expect(page.getByRole('status')).toContainText('Saved locally')
+}
+
+test('Fresh launch is accessible and does not create or calculate a project', async ({ page }) => {
+  await page.goto('./')
+  const welcome = page.getByTestId('welcome')
+  await expect(welcome.getByRole('button')).toHaveText(['เริ่มโครงการใหม่', 'เปิดโครงการเดิม', 'ทดลองใช้งาน'])
+  await expect(page.locator('footer')).toHaveText(credit)
+  await expect(page.locator('main')).not.toContainText(/G0[3468]/)
+  await expect(page.getByTestId('metric-peakM')).toHaveCount(0)
+  await page.evaluate(() => document.fonts.ready)
+  const w = page.viewportSize()!.width
+  await page.screenshot({ path: 'output/playwright/Welcome-' + w + '.png', fullPage: true })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  await writeFile('output/playwright/axe-Welcome-' + w + '.json', JSON.stringify(audit.violations, null, 2))
+  expect(audit.violations.map((v) => v.id)).toEqual([])
+  await page.getByTestId('new-project').click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(welcome).toBeVisible()
+  const saved = await page.evaluate(
+    async () =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open('qa2.projects')
+        req.onsuccess = () => {
+          const db = req.result
+          const tx = db.transaction(['projects', 'prefs'])
+          const n = tx.objectStore('projects').count()
+          const last = tx.objectStore('prefs').get('last')
+          tx.oncomplete = () => {
+            db.close()
+            resolve([n.result, last.result ?? null])
+          }
+          tx.onabort = () => reject(tx.error)
+        }
+        req.onerror = () => reject(req.error)
+      }),
+  )
+  expect(saved).toEqual([0, null])
+})
+
+test('A new empty project and user-defined G08 stay distinct from sample data across reloads', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await expect(page.getByTestId('welcome').getByRole('button')).toHaveText([
+    'New project',
+    'Open project',
+    'Try example',
+  ])
+  await page.getByTestId('new-project').click()
+  const dialog = page.getByRole('dialog')
+  const name = dialog.getByLabel('Name')
+  const submit = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(name).toHaveValue('')
+  await expect(submit).toBeDisabled()
+  await name.fill('Bridge')
+  await submit.click()
+  await expect(page.locator('main h1')).toHaveText('Bridge')
+  await expect(page.locator('footer')).toContainText(credit)
+  await save(page)
+  await page.reload()
+  await expect(page.locator('main h1')).toHaveText('Bridge')
+  await page.getByRole('button', { name: 'New scenario' }).click()
+  await expect(name).toHaveValue('')
+  await name.fill('G08')
+  await submit.click()
+  await expect(options(page)).toHaveText(['G08'])
+  await save(page)
+  await page.reload()
+  await expect(options(page)).toHaveText(['G08'])
+  await expect(page.locator('.crumb')).toContainText('Bridge')
+  await expect(page.getByTestId('demo-notice')).toHaveCount(0)
+  await expect(page.getByTestId('metric-peakM')).toHaveCount(0)
+  await expect(page.locator('footer')).toContainText(credit)
+})
+
+test('Open project from launch, recover from invalid JSON, and restore prior sample files', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('projects').click()
+  const input = page.getByTestId('import-json')
+  await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('JSON')
+  await input.setInputFiles('examples/Gates.json')
+  await expect(options(page)).toHaveText(labels)
+  await expect(page.getByTestId('demo-notice')).toContainText('ใช้สาธิตเท่านั้น')
+  await page.getByTestId('language').click()
+  await save(page)
+  await page.reload()
+  await expect(page.getByTestId('metric-peakM')).toContainText('48')
+  await expect(page.getByTestId('demo-notice')).toContainText('Sample data')
+  await expect(options(page)).toHaveText([
+    'Baseline — 8 s/vehicle',
+    'Alternative 1 — 6 s/vehicle',
+    'Alternative 2 — 4 s/vehicle',
+    'Alternative 3 — 3 s/vehicle',
+  ])
+})
+
+test('Opt-in example explains inputs, labels reports and leads to a clean new project', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toContainText('48')
+  const banner = page.getByTestId('demo-notice')
+  for (const term of ['ข้อมูลตัวอย่าง', '300 คัน', 'ไม้กั้นช่องเดียว', '30 เมตร'])
+    await expect(banner).toContainText(term)
+  await expect(options(page)).toHaveText(labels)
+  await expect(page.locator('footer')).toContainText(credit)
+  await page.locator('.period').click()
+  await expect(page.getByRole('dialog').getByLabel('ชื่อทางเลือก', { exact: true })).toHaveValue(labels[0])
+  await page.keyboard.press('Escape')
+  await page.getByTestId('nav-compare').click()
+  await expect(page.locator('.barrow > span:first-child')).toHaveText(labels)
+  await page.getByTestId('nav-report').click()
+  const cover = page.locator('.sheet').first()
+  await expect(cover).toContainText(labels[0])
+  await expect(cover).toContainText('ข้อมูลตัวอย่าง')
+  await banner.getByRole('button').click()
+  await expect(page.getByRole('dialog').getByLabel('ชื่อ', { exact: true })).toHaveValue('')
+})
+
+test('Storage restrictions still allow a deliberate demo and JSON access', async ({ page }) => {
+  await page.addInitScript(() => {
+    const denied = () => {
+      throw new DOMException('Storage blocked', 'SecurityError')
+    }
+    Object.defineProperty(window, 'localStorage', { get: denied })
+    Object.defineProperty(window, 'indexedDB', { get: denied })
+  })
+  await page.goto('./')
+  await expect(page.getByRole('alert')).toContainText('JSON')
+  await page.getByTestId('language').click()
+  await page.getByTestId('projects').click()
+  await expect(page.getByTestId('import-json')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toContainText('48')
+  await expect(page.getByRole('alert')).toContainText('Back up JSON')
+})

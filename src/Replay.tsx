@@ -20,6 +20,7 @@ import { seconds, tick } from './des/clock'
 import type { DesResult, HistoryRow } from './des/types'
 import { translate, Table, Pages, Warning, type Translate } from './ui'
 import { paint, vehiclesAt } from './plan'
+import { scenarioLabel } from './scenarioLabel'
 import { snapshotStep, distributionStep } from './des'
 import type { TraceStep } from './trace'
 import { Charts } from './Charts'
@@ -416,7 +417,7 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
     <section className="card panel ledger">
       <div className="spread wrap">
         <h2>
-          {t('ตรวจสอบผล', 'Audit trail')} · {s.name}
+          {t('ตรวจสอบผล', 'Audit trail')} · {scenarioLabel(s, en)}
         </h2>
         <button className="outline" onClick={() => inspect('meanWait')}>
           <Calculator />

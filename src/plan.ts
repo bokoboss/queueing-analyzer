@@ -28,6 +28,42 @@ function line(
   c.stroke()
   c.setLineDash([])
 }
+
+// Plan view, traffic moves to the right. The island and card reader are
+// upstream of the pivot. These symbols do not move the storage datum.
+function barrier(
+  c: C,
+  stop: number,
+  y: number,
+  height: number,
+  ppm: number,
+  narrow: boolean,
+  raised: boolean,
+) {
+  const u = narrow ? 0.68 : 1
+  const pivot = stop + (narrow ? 14 : 31)
+  const reader = stop - Math.min(56 * u, Math.max(16 * u, 1.6 * ppm))
+  const left = reader - 19 * u
+  const width = pivot + 14 * u - left
+  const edge = y + height
+  rect(c, left + u, edge - 8 * u, width, 20 * u, 10 * u, '#273e4238')
+  rect(c, left, edge - 10 * u, width, 20 * u, 10 * u, '#7f898c')
+  rect(c, left + 2 * u, edge - 8 * u, width - 4 * u, 16 * u, 8 * u, '#adb6b5')
+  // The card slot faces the approaching driver's window.
+  rect(c, reader - 10 * u, edge - 13 * u, 20 * u, 19 * u, 3 * u, '#394b4c')
+  rect(c, reader - 9 * u, edge - 14 * u, 18 * u, 16 * u, 2 * u, '#e7ad4f')
+  rect(c, reader - 6 * u, edge - 11 * u, 12 * u, 4 * u, u, '#253939')
+  rect(c, reader - 4 * u, edge - 5 * u, 8 * u, 2 * u, u, '#fff6df')
+  // A lifting arm foreshortens in plan instead of swinging along the lane.
+  const tip = raised ? edge - 14 * u : y + 12 * u
+  line(c, pivot + 3 * u, edge, pivot + 3 * u, tip + 2 * u, '#30413d33', [], 8 * u)
+  line(c, pivot, edge, pivot, tip, '#fffefa', [], 8 * u)
+  line(c, pivot, edge, pivot, tip, '#e4674c', [10 * u, 9 * u], 8 * u)
+  rect(c, pivot - 10 * u, edge - 9 * u, 20 * u, 17 * u, 3 * u, '#1d3134')
+  rect(c, pivot - 4 * u, edge - 5 * u, 8 * u, 8 * u, 4 * u, raised ? '#8acc8a' : '#fa7853')
+  return pivot
+}
+
 function car(
   c: C,
   x: number,
@@ -110,7 +146,9 @@ export function paint(
   const height = Math.min(narrow ? 84 : 112, (H - (narrow ? 154 : 144)) / L),
     top = Math.max(narrow ? 92 : 85, (H - height * L) / 2 + 14),
     bottom = top + L * height
-  const right = W * (narrow ? 0.86 : 0.83),
+  // Reserve space beyond the arm for channel labels, including closure states.
+  const channelMargin = L > 1 || d.closures.length ? Math.min(0.3 * W, narrow ? 88 : 136) : 0
+  const right = Math.min(W * (narrow ? 0.86 : 0.83), W - channelMargin),
     left = W * 0.06
   const span = Math.max(
     1,
@@ -170,6 +208,7 @@ export function paint(
   line(c, 0, bottom, W, bottom, '#a4aea1', [], 2)
   const critical = '#ae4828',
     G = at(0)
+  line(c, G, top - 31, G, bottom + 14, '#75887b')
   row.lanes.forEach((lane, i) => {
     const y = top + i * height,
       mid = y + height / 2,
@@ -222,19 +261,15 @@ export function paint(
     }
     line(c, S, i === 0 ? top - 41 : y, S, y + height + 5, critical, [5, 5], 1.6)
     if (lane.lane) {
-      const gx = G + (narrow ? 12 : 31),
-        arm = height * 0.88
-      const open = lane.state === 'open' && !lane.serving
-      const xEnd = gx + (open ? Math.min(65, arm) : 0),
-        yEnd = open ? y + height - 7 : y + 4
-      line(c, gx, y + height - 4, xEnd, yEnd, '#fffefa', [], narrow ? 4 : 8)
-      line(c, gx, y + height - 4, xEnd, yEnd, '#e4674c', [9, 10], narrow ? 4 : 8)
-      rect(c, gx - 10, y + height - 10, Math.max(35, (W - right) * 0.65), 17, 9, '#7f898c')
-      rect(c, gx - 5, y + height - 8, 23, 13, 3, '#1d3134')
-      rect(c, gx + 3, y + height - 5, 7, 7, 4, open ? '#8acc8a' : '#fa7853')
-      if (!narrow) {
-        line(c, gx + 50, mid, gx + 93, mid, '#fcfcfa', [], 4)
-        for (const sign of [-1, 1]) line(c, gx + 93, mid, gx + 79, mid + sign * 14, '#fcfcfa', [], 4)
+      const raised = lane.state === 'open' && lane.serving == null
+      const gx = barrier(c, G, y, height, ppm, narrow, raised)
+      const arrow = Math.min(1, (W - gx - 6) / 93)
+      if (arrow > 0.26) {
+        const tip = gx + 93 * arrow
+        const weight = Math.max(2, 4 * arrow)
+        line(c, gx + 50 * arrow, mid, tip, mid, '#fcfcfa', [], weight)
+        for (const sign of [-1, 1])
+          line(c, tip, mid, tip - 14 * arrow, mid + sign * 14 * arrow, '#fcfcfa', [], weight)
       }
     }
     if (L > 1 || lane.state !== 'open')
@@ -252,10 +287,9 @@ export function paint(
         mid - 20,
         '#193f36',
         'right',
-        Math.max(34, W - G - 16),
+        Math.max(24, W - G - (narrow ? 30 : 48)),
       )
   })
-  line(c, G, top - 31, G, bottom + 14, '#75887b')
   for (const [i, b] of d.boundaries.entries()) {
     const a = at(metres(um(b.distance) - um(d.reserve)))
     line(c, a, top - 6, a, bottom, '#875d23', [2, 3], 1.25)
