@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 2,
+  "projectId": "demo-Operations",
+  "revision": 1,
+  "name": "ตัวอย่างทางออก 2 ช่องและสมการ",
+  "client": "",
+  "location": "",
+  "reviewer": "",
+  "timezone": "Asia/Bangkok",
+  "purpose": "ตรวจผลรถหลายประเภทและการหยุดบริการระหว่างกะ",
+  "source": "Synthetic",
+  "units": "s, m, veh/h",
+  "rounding": "nearest ms, display 3 dp",
+  "scenarios": [
+    {
+      "id": "example-shift",
+      "name": "ช่วงเปลี่ยนกะ",
+      "parentId": "",
+      "gateId": "B",
+      "day": "weekday",
+      "direction": "out",
+      "date": "2026-12-29",
+      "year": 2026,
+      "phase": "",
+      "start": "17:00",
+      "facility": "barrier",
+      "source": "Synthetic · shift change",
+      "sourceType": "synthetic",
+      "observedDate": "",
+      "sources": {},
+      "mode": "des",
+      "des": {
+        "arrival": {
+          "kind": "profile",
+          "rate": 300,
+          "count": 300,
+          "group": 10,
+          "cycle": 120,
+          "spacing": 2,
+          "offset": 0,
+          "backgroundRate": 0,
+          "times": [],
+          "classIds": [],
+          "periods": [
+            {
+              "start": 0,
+              "end": 900,
+              "unit": "count",
+              "value": 80,
+              "kind": "fixed"
+            },
+            {
+              "start": 900,
+              "end": 1800,
+              "unit": "count",
+              "value": 145,
+              "kind": "fixed"
+            },
+            {
+              "start": 1800,
+              "end": 2700,
+              "unit": "count",
+              "value": 125,
+              "kind": "fixed"
+            },
+            {
+              "start": 2700,
+              "end": 3600,
+              "unit": "count",
+              "value": 70,
+              "kind": "fixed"
+            }
+          ]
+        },
+        "service": {
+          "kind": "gamma",
+          "mean": 8,
+          "sd": 2,
+          "min": 4,
+          "mode": 8,
+          "max": 12,
+          "values": [
+            4,
+            12,
+            60
+          ],
+          "weights": [],
+          "components": []
+        },
+        "duration": 3600,
+        "warmup": 0,
+        "drain": 7200,
+        "initialQueue": 0,
+        "initial": [],
+        "lanes": 2,
+        "queue": "shortest",
+        "laneSpecs": [],
+        "closures": [
+          {
+            "lane": 1,
+            "start": 620,
+            "end": 860,
+            "kind": "pause"
+          },
+          {
+            "lane": 2,
+            "start": 2400,
+            "end": 2480,
+            "kind": "planned"
+          }
+        ],
+        "lossK": 0,
+        "geometry": "actual",
+        "pitch": 6,
+        "storage": 35,
+        "reserve": 2,
+        "overhang": 0,
+        "splitDistance": 6,
+        "boundaries": [
+          {
+            "name": "ทางเท้า",
+            "distance": 26
+          },
+          {
+            "name": "ถนน",
+            "distance": 38
+          }
+        ],
+        "classes": [
+          {
+            "id": "car",
+            "weight": 1,
+            "length": 5,
+            "gap": 1
+          },
+          {
+            "id": "van",
+            "weight": 0.25,
+            "length": 6,
+            "gap": 1.5,
+            "service": {
+              "kind": "triangular",
+              "min": 8,
+              "mode": 12,
+              "max": 25
+            }
+          }
+        ],
+        "seed": 42121,
+        "replications": 40,
+        "precision": 0.15,
+        "minRuns": 30,
+        "maxRuns": 10000,
+        "phase": "confirm"
+      },
+      "quick": {
+        "model": "M/M/1",
+        "lambda": 300,
+        "service": 8,
+        "sd": 0,
+        "c": 1,
+        "K": 5,
+        "independent": false,
+        "unit": "veh",
+        "origin": "A01 · Synthetic"
+      },
+      "criterion": {
+        "metric": "none",
+        "threshold": 0,
+        "operator": "<=",
+        "source": "",
+        "status": "draft",
+        "unit": "",
+        "population": ""
+      }
+    },
+    {
+      "id": "example-A01",
+      "name": "A01",
+      "parentId": "",
+      "gateId": "A",
+      "day": "weekday",
+      "direction": "in",
+      "date": "2026-12-29",
+      "year": 2026,
+      "phase": "",
+      "start": "17:00",
+      "facility": "barrier",
+      "source": "Synthetic · steady state",
+      "sourceType": "synthetic",
+      "observedDate": "",
+      "sources": {},
+      "mode": "quick",
+      "des": {
+        "arrival": {
+          "kind": "platoon",
+          "rate": 300,
+          "count": 300,
+          "group": 10,
+          "cycle": 120,
+          "spacing": 2,
+          "offset": 0,
+          "backgroundRate": 0,
+          "times": [],
+          "classIds": [],
+          "periods": []
+        },
+        "service": {
+          "kind": "constant",
+          "mean": 8,
+          "sd": 2,
+          "min": 4,
+          "mode": 8,
+          "max": 12,
+          "values": [
+            4,
+            12,
+            60
+          ],
+          "weights": [],
+          "components": []
+        },
+        "duration": 3600,
+        "warmup": 0,
+        "drain": 7200,
+        "initialQueue": 0,
+        "initial": [],
+        "lanes": 1,
+        "queue": "shared",
+        "laneSpecs": [],
+        "closures": [],
+        "lossK": 0,
+        "geometry": "pitch",
+        "pitch": 6,
+        "storage": 30,
+        "reserve": 0,
+        "overhang": 0,
+        "splitDistance": 6,
+        "boundaries": [],
+        "classes": [
+          {
+            "id": "car",
+            "weight": 1,
+            "length": 5,
+            "gap": 1
+          }
+        ],
+        "seed": 20261229,
+        "replications": 1,
+        "precision": 0.05,
+        "minRuns": 30,
+        "maxRuns": 10000,
+        "phase": "confirm"
+      },
+      "quick": {
+        "model": "M/M/1",
+        "lambda": 300,
+        "service": 8,
+        "sd": 0,
+        "c": 1,
+        "K": 5,
+        "independent": false,
+        "unit": "veh",
+        "origin": "A01 · Synthetic"
+      },
+      "criterion": {
+        "metric": "none",
+        "threshold": 0,
+        "operator": "<=",
+        "source": "",
+        "status": "draft",
+        "unit": "",
+        "population": ""
+      }
+    },
+    {
+      "id": "example-md1",
+      "name": "M/D/1",
+      "parentId": "example-A01",
+      "gateId": "A",
+      "day": "weekday",
+      "direction": "in",
+      "date": "2026-12-29",
+      "year": 2026,
+      "phase": "",
+      "start": "17:00",
+      "facility": "barrier",
+      "source": "Synthetic · steady state",
+      "sourceType": "synthetic",
+      "observedDate": "",
+      "sources": {},
+      "mode": "quick",
+      "des": {
+        "arrival": {
+          "kind": "platoon",
+          "rate": 300,
+          "count": 300,
+          "group": 10,
+          "cycle": 120,
+          "spacing": 2,
+          "offset": 0,
+          "backgroundRate": 0,
+          "times": [],
+          "classIds": [],
+          "periods": []
+        },
+        "service": {
+          "kind": "constant",
+          "mean": 8,
+          "sd": 2,
+          "min": 4,
+          "mode": 8,
+          "max": 12,
+          "values": [
+            4,
+            12,
+            60
+          ],
+          "weights": [],
+          "components": []
+        },
+        "duration": 3600,
+        "warmup": 0,
+        "drain": 7200,
+        "initialQueue": 0,
+        "initial": [],
+        "lanes": 1,
+        "queue": "shared",
+        "laneSpecs": [],
+        "closures": [],
+        "lossK": 0,
+        "geometry": "pitch",
+        "pitch": 6,
+        "storage": 30,
+        "reserve": 0,
+        "overhang": 0,
+        "splitDistance": 6,
+        "boundaries": [],
+        "classes": [
+          {
+            "id": "car",
+            "weight": 1,
+            "length": 5,
+            "gap": 1
+          }
+        ],
+        "seed": 20261229,
+        "replications": 1,
+        "precision": 0.05,
+        "minRuns": 30,
+        "maxRuns": 10000,
+        "phase": "confirm"
+      },
+      "quick": {
+        "model": "M/D/1",
+        "lambda": 300,
+        "service": 8,
+        "sd": 0,
+        "c": 1,
+        "K": 5,
+        "independent": false,
+        "unit": "veh",
+        "origin": "A01 · Synthetic"
+      },
+      "criterion": {
+        "metric": "none",
+        "threshold": 0,
+        "operator": "<=",
+        "source": "",
+        "status": "draft",
+        "unit": "",
+        "population": ""
+      }
+    }
+  ],
+  "activeId": "example-shift"
+}
