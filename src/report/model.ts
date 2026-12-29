@@ -1,6 +1,7 @@
 import { display } from '../trace'
 import { appliedGrid, optimum } from '../design'
 import { timeLabel, importMatches } from '../domain'
+import { scenarioLabel, rowLabel } from '../scenarioLabel'
 import { seconds, tick } from '../des/arrivals'
 import { RNG_NAME, serviceMoments, streams } from '../des/random'
 import type { ReportContext, Table, Section, Cell } from './types'
@@ -394,19 +395,19 @@ function appendix(ctx: ReportContext, limit: number) {
     if (row.scenario) {
       const { des: _des, quick: _quick, demandImport: _evidence, ...meta } = row.scenario
       ledger(
-        row.name + ' · ' + row.runId,
+        rowLabel(row, ctx.en) + ' · ' + row.runId,
         ['Input', 'Value'],
         [...fields(meta), ...fields(activeInputs(row.scenario))],
         (r) => r,
       )
     }
     if (row.trace?.length)
-      ledger(row.name + ' · ' + row.runId, ['ID', 'Calculation', 'Value', 'Unit'], row.trace, (r) => [
-        r.stepId,
-        r.substitution,
-        r.displayValue,
-        r.unit,
-      ])
+      ledger(
+        rowLabel(row, ctx.en) + ' · ' + row.runId,
+        ['ID', 'Calculation', 'Value', 'Unit'],
+        row.trace,
+        (r) => [r.stepId, r.substitution, r.displayValue, r.unit],
+      )
   }
   return tables
 }
@@ -476,7 +477,10 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   add(
     1,
     [
-      p.name + '  /  ' + s.name + '  /  ' + facility,
+      p.name + '  /  ' + scenarioLabel(s, en) + '  /  ' + facility,
+      ...(s.sourceType === 'synthetic'
+        ? [t('ข้อมูลตัวอย่าง ใช้สาธิตเท่านั้น', 'Sample data for demonstration only.')]
+        : []),
       ...intro(ctx),
       interpretation(ctx),
       t('ร่างเพื่อทบทวน', 'Draft for review') + '   ·   ' + run.runId + '   ·   ' + run.created,
@@ -502,7 +506,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
       run.engineVersion,
     'inputHash ' + run.inputHash,
   ])
-  add(3, [checked(p.purpose), model + '   ·   ' + s.name + '   ·   ' + facility])
+  add(3, [checked(p.purpose), model + '   ·   ' + scenarioLabel(s, en) + '   ·   ' + facility])
   add(4, [
     facility,
     d
@@ -943,7 +947,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
             t('หลักฐานของแต่ละทางเลือก', 'Alternative evidence'),
             ['Name', 'Run', 'Test', '95% CI', 'Reason'],
             comparison.map((row) => [
-              row.name,
+              rowLabel(row, en),
               row.runId,
               row.testValue ?? null,
               row.ci?.join(' – ') ?? null,
@@ -999,7 +1003,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
   ])
   const assessment = run.trace.find((step) => step.metricId === 'criterion')
   add(21, [
-    t('กรณีหลัก ', 'Primary scenario ') + s.name + ' · ' + run.runId,
+    t('กรณีหลัก ', 'Primary scenario ') + scenarioLabel(s, en) + ' · ' + run.runId,
     interpretation(ctx),
     assessment ? assessment.substitution : criterion,
     s.criterion.metric === 'risk' && stats?.precision != null && stats.precision > x.precision

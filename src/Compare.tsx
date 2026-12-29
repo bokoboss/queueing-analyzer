@@ -6,6 +6,7 @@ import { Field, Num, Select, Table, Warning, translate } from './ui'
 import { display } from './trace'
 import { csv } from './report'
 import { saveBlob } from './store'
+import { rowLabel } from './scenarioLabel'
 
 interface ComparisonProps {
   excluded: number
@@ -121,7 +122,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
         'replications',
       ],
       rows: rows.map((r) => [
-        r.name,
+        rowLabel(r, en),
         r.summary.service,
         r.summary.wait,
         r.summary.peak,
@@ -324,7 +325,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                 <small>
                   {des && common
                     ? t('แนวจำกัดพื้นที่', 'Storage') + ' · ' + display(rows[0].summary.storage) + ' m'
-                    : t('ฐาน', 'Baseline') + ' · ' + rows[0].name}
+                    : t('ฐาน', 'Baseline') + ' · ' + rowLabel(rows[0], en)}
                 </small>
               </div>
               <div className="barlist">
@@ -333,7 +334,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                     storage = r.summary.storage
                   return (
                     <button key={i} className="barrow" disabled={!r.runId} onClick={() => inspect(r)}>
-                      <span>{r.name}</span>
+                      <span>{rowLabel(r, en)}</span>
                       <span className="barplot">
                         <span className="barfill" style={{ width: (100 * (v ?? 0)) / max + '%' }}>
                           {des && storage != null && v != null && v > storage && (
@@ -373,7 +374,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                 ]}
                 rows={rows.map((r) => [
                   <button disabled={!r.runId} onClick={() => inspect(r)}>
-                    {r.name}
+                    {rowLabel(r, en)}
                   </button>,
                   r.summary.service,
                   r.summary.wait,

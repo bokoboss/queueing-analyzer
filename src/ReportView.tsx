@@ -14,6 +14,7 @@ import {
   type ReportContext,
 } from './report'
 import { selectedSteps } from './report/types'
+import { scenarioLabel } from './scenarioLabel'
 import { translate, Option, Select, Dialog, Warning, Table, Pages } from './ui'
 import { type TraceStep } from './trace'
 import type { ComparisonRow } from './domain'
@@ -116,7 +117,7 @@ export function ReportView({
           <article className="sheet panel" key={p.number}>
             <div className="spread">
               <small>
-                SITE ACCESS　/　{s.name}　·　{String(p.number).padStart(2, '0')}
+                SITE ACCESS　/　{scenarioLabel(s, ctx.en)}　·　{String(p.number).padStart(2, '0')}
               </small>
               <span className="warn">{t('ร่างเพื่อทบทวน', 'Draft for review')}</span>
             </div>
@@ -327,7 +328,8 @@ export function Details({
   return (
     <Dialog title={t('วิธีคำนวณ', 'Calculation details')} close={close} wide>
       <small>
-        {s.name} / {s.gateId} · {s.start} · {row?.runId ?? ctx.run.runId} · {des ? '#' + des.replication : ''}
+        {scenarioLabel(s, ctx.en)} / {s.gateId} · {s.start} · {row?.runId ?? ctx.run.runId} ·{' '}
+        {des ? '#' + des.replication : ''}
       </small>
       <Select
         name={t('ผลที่ตรวจสอบ', 'Result')}

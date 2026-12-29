@@ -9,7 +9,8 @@ import {
   type Project,
   type Scenario,
 } from './domain'
-import { jsonBackup, recent } from './store'
+import { getPreference, jsonBackup, recent } from './store'
+import { scenarioLabel } from './scenarioLabel'
 import { Dialog, Field, Warning, translate } from './ui'
 
 export function Projects({
@@ -19,24 +20,25 @@ export function Projects({
   open,
   initial = '',
 }: {
-  p: Project
+  p: Project | null
   en: boolean
   close: () => void
   open: (p: Project, run?: boolean) => void
   initial?: string
 }) {
+  const s = p?.scenarios.find((x) => x.id === p.activeId)
+  const legacy = getPreference('qa2.legacyBackup') ?? getPreference('queueingScenarios')
   const [all, set] = useState<Project[]>([]),
     t = translate(en),
     [error, fail] = useState(''),
     [action, mode] = useState(initial),
-    [name, edit] = useState(initial ? p.name : '')
-  const s = p.scenarios.find((x) => x.id === p.activeId)
+    [name, edit] = useState(initial === 'duplicate' && s ? scenarioLabel(s, en) + ' (2)' : '')
   useEffect(() => {
     recent()
       .then((x) => set(x.all))
       .catch((e) => fail(String(e)))
   }, [])
-  const available = projectSchema.safeParse(p).success
+  const available = !!p && projectSchema.safeParse(p).success
   function load(v: unknown, imported = false) {
     try {
       const pr = parseProject(v)
@@ -51,9 +53,9 @@ export function Projects({
   function submit() {
     const title = name.trim()
     if (!title) return
-    if (action === 'new') open(newProject(title))
-    else if (action === 'copy')
-      open({ ...p, name: title, projectId: crypto.randomUUID(), revision: 1 }, false)
+    if (action === 'new') return open(newProject(title))
+    if (!p) return
+    if (action === 'copy') open({ ...p, name: title, projectId: crypto.randomUUID(), revision: 1 }, false)
     else if (action === 'rename') open({ ...p, name: title, revision: p.revision + 1 }, false)
     else {
       const next: Scenario =
@@ -71,7 +73,16 @@ export function Projects({
     duplicate: t('ทำสำเนาทางเลือก', 'Duplicate scenario'),
   }
   return (
-    <Dialog title={t('จัดการโครงการ', 'Projects')} close={close}>
+    <Dialog
+      title={
+        p
+          ? t('จัดการโครงการ', 'Projects')
+          : action === 'new'
+            ? actions.new
+            : t('เปิดโครงการเดิม', 'Open project')
+      }
+      close={close}
+    >
       <small>
         {t(
           'บันทึกอัตโนมัติเฉพาะข้อมูลที่ถูกต้องในเบราว์เซอร์นี้ สำรอง JSON ก่อนล้างข้อมูล',
@@ -86,10 +97,10 @@ export function Projects({
             submit()
           }}
         >
-          <h3>{actions[action]}</h3>
+          {p && <h3>{actions[action]}</h3>}
           <Field name={t('ชื่อ', 'Name')} value={name} set={edit} />
           <div className="actions">
-            <button type="button" onClick={() => mode('')}>
+            <button type="button" onClick={() => (p ? mode('') : close())}>
               {t('ย้อนกลับ', 'Back')}
             </button>
             <button disabled={!name.trim() || name.length > 256} type="submit" className="primary">
@@ -100,46 +111,48 @@ export function Projects({
         </form>
       ) : (
         <>
-          <div className="project-actions">
-            {Object.entries(actions).map(([k, v]) => (
+          {p && (
+            <div className="project-actions">
+              {Object.entries(actions).map(([k, v]) => (
+                <button
+                  key={k}
+                  disabled={k !== 'new' && (!available || (k === 'duplicate' && !s))}
+                  onClick={() => {
+                    mode(k)
+                    edit(
+                      k === 'rename'
+                        ? p.name
+                        : k === 'copy'
+                          ? p.name + ' (2)'
+                          : k === 'duplicate'
+                            ? scenarioLabel(s!, en) + ' (2)'
+                            : '',
+                    )
+                  }}
+                >
+                  {k === 'duplicate' || k === 'copy' ? <Copy /> : <Plus />}
+                  {v}
+                </button>
+              ))}
+              <button onClick={() => jsonBackup(p)} disabled={!available}>
+                <Download />
+                {t('สำรองโครงการ JSON', 'Back up project JSON')}
+              </button>
+              <button onClick={() => open(examples(en), true)}>
+                <FolderOpen />
+                {t('เปิดตัวอย่างหน้าไม้กั้น', 'Open gate example')}
+              </button>
               <button
-                key={k}
-                disabled={k !== 'new' && (!available || (k === 'duplicate' && !s))}
                 onClick={() => {
-                  mode(k)
-                  edit(
-                    k === 'rename'
-                      ? p.name
-                      : k === 'copy'
-                        ? p.name + ' (2)'
-                        : k === 'duplicate'
-                          ? s!.name + ' (2)'
-                          : '',
-                  )
+                  if (confirm(t('ล้างทางเลือกในโครงการนี้และเริ่มใหม่หรือไม่', 'Clear this project and start again?')))
+                    open({ ...newProject(p.name), projectId: p.projectId, revision: p.revision + 1 })
                 }}
               >
-                {k === 'duplicate' || k === 'copy' ? <Copy /> : <Plus />}
-                {v}
+                <RefreshCw />
+                {t('รีเซ็ตโครงการ', 'Reset project')}
               </button>
-            ))}
-            <button onClick={() => jsonBackup(p)} disabled={!available}>
-              <Download />
-              {t('สำรองโครงการ JSON', 'Back up project JSON')}
-            </button>
-            <button onClick={() => open(examples(en), true)}>
-              <FolderOpen />
-              {t('เปิดตัวอย่าง', 'Open example')} G08 / G06 / G04 / G03
-            </button>
-            <button
-              onClick={() => {
-                if (confirm(t('ล้างทางเลือกในโครงการนี้และเริ่มใหม่หรือไม่', 'Clear this project and start again?')))
-                  open({ ...newProject(p.name), projectId: p.projectId, revision: p.revision + 1 })
-              }}
-            >
-              <RefreshCw />
-              {t('รีเซ็ตโครงการ', 'Reset project')}
-            </button>
-          </div>
+            </div>
+          )}
           <h3>{t('เปิด JSON หรือไฟล์รุ่นเดิม', 'Open project or legacy JSON')}</h3>
           <input
             aria-label="JSON"
@@ -156,11 +169,11 @@ export function Projects({
               }
             }}
           />
-          {localStorage.getItem('qa2.legacyBackup') && (
+          {legacy && (
             <button
               onClick={() => {
                 try {
-                  load(JSON.parse(localStorage.getItem('qa2.legacyBackup')!), true)
+                  load(JSON.parse(legacy), true)
                 } catch {
                   fail('Legacy JSON')
                 }
@@ -169,7 +182,7 @@ export function Projects({
               queueingScenarios
             </button>
           )}
-          <h3>{t('โครงการในเครื่อง', 'On this device')}</h3>
+          {!!all.length && <h3>{t('โครงการในเครื่อง', 'On this device')}</h3>}
           <div className="project-actions">
             {all.map((x) => (
               <button key={x.projectId} onClick={() => load(x)}>

@@ -1,5 +1,21 @@
 import { openDB, type DBSchema } from 'idb'
 import { parseProject, type Project } from './domain'
+
+// Preference storage can be blocked independently of the project database.
+export function getPreference(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+export function setPreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Keep language selection in memory and leave any legacy data intact.
+  }
+}
 interface LocalDB extends DBSchema {
   projects: { key: string; value: Project }
   prefs: { key: string; value: string }
@@ -38,8 +54,8 @@ export async function recent() {
   }
 }
 export async function restore() {
-  const old = localStorage.getItem('queueingScenarios')
-  if (old && !localStorage.getItem('qa2.legacyBackup')) localStorage.setItem('qa2.legacyBackup', old)
+  const old = getPreference('queueingScenarios')
+  if (old && !getPreference('qa2.legacyBackup')) setPreference('qa2.legacyBackup', old)
   const { last } = await recent()
   return last ? parseProject(last) : undefined
 }

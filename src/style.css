@@ -660,7 +660,7 @@ tbody tr:hover {
 }
 .barrow {
   display: grid;
-  grid-template-columns: minmax(100px, 15%) 1fr 80px;
+  grid-template-columns: minmax(130px, 26%) 1fr 80px;
   width: 100%;
   min-height: 53px;
   border-radius: 0;
@@ -1306,7 +1306,16 @@ footer {
     font-size: 21px;
   }
   .barrow {
-    grid-template-columns: 66px 1fr 54px;
+    grid-template-columns: 1fr 54px;
+    padding-block: 8px;
+    gap: 4px;
+  }
+  .barrow > span:first-child {
+    grid-column: 1 / -1;
+  }
+  .barplot i {
+    height: 32px;
+    top: -5px;
   }
   .formats button {
     font-size: 13px;

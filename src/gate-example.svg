@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 214" fill="none">
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r=".8" fill="#24554a" opacity=".18"/>
+    </pattern>
+    <pattern id="hatch" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <rect width="4" height="11" fill="#fdfbf1"/>
+    </pattern>
+    <g id="car">
+      <rect x="1" y="3" width="76" height="35" rx="10" fill="#234539" opacity=".18"/>
+      <rect width="76" height="35" rx="10" fill="currentColor"/>
+      <path d="M6 4Q8 2 14 2H63Q72 2 74 9M2 20V10" stroke="white" stroke-opacity=".45" stroke-width="2"/>
+      <path d="M7 8Q6 17 7 27L16 25V10Z M48 8L60 5Q65 17 60 30L48 27Q51 17 48 8Z" fill="#183d38"/>
+      <path d="M10 4H56L45 7H19ZM10 31H56L45 28H19Z" fill="#24453e"/>
+      <path d="M10 33H65Q72 33 74 27" stroke="#132e26" stroke-opacity=".18" stroke-width="2"/>
+      <path d="M3 7V11M3 24V28" stroke="#b45137" stroke-width="3"/>
+      <path d="M72 6V12M72 23V29" stroke="#fff9d9" stroke-width="3"/>
+      <path d="M52 2V-1M52 33V36" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="tree">
+      <circle cx="4" cy="6" r="27" fill="#274b36" opacity=".13"/>
+      <circle r="27" fill="#9cb59c"/>
+      <circle cx="-8" cy="-5" r="18" fill="#adc1a4"/>
+      <circle cx="9" cy="-7" r="13" fill="#b6c9ae"/>
+      <path d="M-11 15L8-10M-2 3L-9-12M-1 1L11 3" stroke="#637f65" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <path fill="#edf1e7" d="M0 0H520V214H0Z"/>
+  <path fill="url(#grid)" d="M0 0H520V214H0Z"/>
+  <path fill="#c5cec8" d="M0 63H520V152H0Z"/>
+  <path fill="#d5dbd6" d="M0 66H520V149H0Z"/>
+  <path stroke="#fffdf2" stroke-width="3" d="M0 72H520M0 143H520"/>
+  <path stroke="#fffdf2" stroke-width="2" stroke-dasharray="16 16" d="M0 107H520"/>
+  <path stroke="#fffdf2" stroke-width="6" d="M380 74V141M435 107H475M461 94L476 107L461 120"/>
+  <path fill="url(#hatch)" d="M5 75H48V140H5Z"/>
+  <path stroke="#517969" stroke-width="1.2" d="M66 37H380M66 31V43M380 31V43M66 52V69M380 52V69"/>
+  <path d="M70 31L62 43M384 31L376 43" stroke="#517969" stroke-width="2"/>
+  <path d="M66 73V146M380 149V171" stroke="#688c7b" stroke-dasharray="3 4"/>
+  <g transform="translate(18 90)">
+    <use href="#car" x="78" color="#fefdf7"/>
+    <use href="#car" x="179" color="#80a99b"/>
+    <use href="#car" x="280" color="#196751"/>
+  </g>
+  <rect x="362" y="5" width="112" height="53" rx="24" fill="#d4dcd0"/>
+  <rect x="370" y="11" width="97" height="40" rx="18" fill="#fdfaf1"/>
+  <rect x="391" y="18" width="54" height="23" rx="4" fill="#92a99e"/>
+  <rect x="388" y="15" width="54" height="23" rx="4" fill="#246451"/>
+  <path d="M396 20H434M396 25H434M396 30H434" stroke="#659583"/>
+  <rect x="317" y="155" width="96" height="32" rx="16" fill="#ccd6cb"/>
+  <rect x="316" y="153" width="96" height="30" rx="15" fill="#7f898c"/>
+  <rect x="318" y="155" width="92" height="26" rx="13" fill="#adb6b5"/>
+  <rect x="332" y="151" width="24" height="24" rx="4" fill="#394b4c"/>
+  <rect x="333" y="149" width="22" height="21" rx="3" fill="#e7ad4f"/>
+  <rect x="337" y="152" width="14" height="5" rx="1" fill="#253939"/>
+  <rect x="339" y="161" width="10" height="3" rx="1" fill="#fff6df"/>
+  <path stroke="#344a40" opacity=".19" stroke-width="8" d="M399 70V172"/>
+  <path stroke="#fff" stroke-width="7" d="M395 65V170"/>
+  <path stroke="#bb563d" stroke-dasharray="12 9" stroke-width="7" d="M395 65V170"/>
+  <rect x="384" y="159" width="22" height="20" rx="4" fill="#27483c"/>
+  <circle cx="395" cy="169" r="4" fill="#ef8866"/>
+  <use href="#tree" x="7" y="15"/>
+  <use href="#tree" x="508" y="21"/>
+  <use href="#tree" x="28" y="202"/>
+  <use href="#tree" transform="translate(73 195) scale(.72)"/>
+  <use href="#tree" x="509" y="202"/>
+</svg>

@@ -11,6 +11,7 @@ const capture = (page: Page, name: string) =>
 
 async function openQuick(page: Page) {
   await page.goto(path)
+  await page.getByTestId('try-example').click()
   await page.getByTestId('nav-quick').click()
   await expect(page.getByTestId('quick-Wq').locator('strong')).toHaveText('16')
 }

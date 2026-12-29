@@ -36,6 +36,11 @@ describe('Reports and reproducible exports', () => {
     expect(preview(ctx).map((s) => s.number)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1))
     expect(preview({ ...ctx, sections: [7, 8] }).map((s) => s.number)).toEqual([7, 8])
     const md = markdown(ctx)
+    expect(md).toContain('กรณีฐาน — บริการ 8 วินาที/คัน')
+    expect(md).toContain('ข้อมูลตัวอย่าง ใช้สาธิตเท่านั้น')
+    const en = markdown({ ...ctx, en: true })
+    expect(en).toContain('Baseline — 8 s/vehicle')
+    expect(en).toContain('Sample data for demonstration only.')
     for (const text of [
       '18 s',
       'เข้า 10',

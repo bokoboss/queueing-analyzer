@@ -9,6 +9,7 @@ const dialog = (page: Page) => page.getByRole('dialog')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 test.beforeEach(async ({ page }) => {
   await page.goto('./')
+  await page.getByTestId('try-example').click()
   await expect(active(page)).toHaveText('48')
   await page.getByTestId('language').click()
   if (page.viewportSize()!.width < 980) await page.locator('.mobile-toggle').click()
@@ -80,6 +81,8 @@ test('R4 paste, XLSX, channel interruptions, cancellation and recovery', async (
   await expect(dialog(page)).toContainText('Selected input preview')
   await expect(dialog(page)).toContainText('demand.xlsx Demand')
   await button(page, 'Apply data').click()
+  await expect(page.getByTestId('scenario').locator('option:checked')).toHaveText('Baseline — 8 s/vehicle')
+  await expect(page.getByTestId('demo-notice')).toHaveCount(0)
   await page.getByTestId('run').click()
   await expect(active(page)).toHaveText('48')
   if (page.viewportSize()!.width < 980) await page.locator('.mobile-toggle').click()
@@ -108,7 +111,7 @@ test('R4 paste, XLSX, channel interruptions, cancellation and recovery', async (
   await page.getByTestId('cancel').click()
   await expect(page.getByRole('status')).toContainText('Cancelled')
   await expect(active(page)).toHaveCount(0)
-  await page.getByTestId('scenario').selectOption({ label: 'G04' })
+  await page.getByTestId('scenario').selectOption({ label: 'Alternative 2 — 4 s/vehicle' })
   await expect(active(page)).toHaveText('36')
 })
 test('R4 decimal gate tie agrees with the displayed peak, ledger and exported workbook', async ({
@@ -212,6 +215,7 @@ test('C03 local UI downloads, readback, independent archive hashes, JSON replay'
     excessVehicleSeconds: 1560,
   })
   expect(comparison).toHaveLength(4)
+  expect(project.scenarios.map((s: { name: string }) => s.name)).toEqual(['G08', 'G06', 'G04', 'G03'])
   await writeFile(base + 'Examples.json', JSON.stringify(project, null, 2))
   const csv = Papa.parse((await get('csv')).toString(), { header: true, skipEmptyLines: true })
   expect(csv.data).toHaveLength(300)
