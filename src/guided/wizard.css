@@ -213,7 +213,8 @@
 .guided-entry .track .filled {
   background: #b18d4e;
 }
-.guided-entry .mobile-label {
+.guided-entry .mobile-label,
+.guided-entry .step-short {
   display: none;
 }
 .guided-entry .entry-intro {
@@ -546,11 +547,43 @@
     max-height: 135px;
     object-fit: cover;
     border-radius: 13px;
+    margin-bottom: 12px;
   }
-  .guided-entry aside:not(.first),
+  .guided-entry aside:not(.first) .art,
   .guided-entry aside h2,
-  .guided-entry .steps {
+  .guided-entry .track,
+  .guided-entry .step-description {
     display: none;
+  }
+  .guided-entry .steps {
+    flex-direction: row;
+  }
+  .guided-entry .steps button {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    padding: 3px 0 0;
+    gap: 2px;
+    font-size: 13px;
+    text-align: center;
+    border-radius: 8px;
+  }
+  .guided-entry .steps button:not(:last-child):before {
+    left: calc(50% + 16px);
+    width: calc(100% - 32px);
+    height: 1px;
+    top: 19px;
+    pointer-events: none;
+  }
+  .guided-entry .steps button:disabled .disc {
+    background: transparent;
+  }
+  .guided-entry .steps button:enabled:not([aria-current]) {
+    color: var(--green);
+  }
+  .guided-entry .step-short {
+    display: inline;
   }
   .guided-entry .mobile-label {
     display: inline;
@@ -565,7 +598,7 @@
     font-size: 15px;
   }
   .guided-entry .art {
-    max-height: 108px;
+    max-height: 84px;
   }
   .guided-entry .panel {
     border-radius: 14px;
@@ -586,9 +619,6 @@
   .guided-entry .eyebrow,
   .guided-entry .entry-intro p {
     font-size: 14px;
-  }
-  .guided-entry .track {
-    width: 77px;
   }
   .guided-entry .cols {
     grid-template-columns: 1fr;
@@ -652,8 +682,7 @@
 }
 @media (max-width: 380px) {
   .guided-entry .time .box svg,
-  .guided-entry .entry-actions .primary svg,
-  .guided-entry .track {
+  .guided-entry .entry-actions .primary svg {
     display: none;
   }
   .guided-entry .entry-actions .link {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { display } from './trace'
 
@@ -52,6 +52,7 @@ export function Field({
   type = 'text',
   min,
   disabled = false,
+  error,
 }: {
   name: string
   value: string | number
@@ -60,7 +61,9 @@ export function Field({
   type?: string
   min?: number
   disabled?: boolean
+  error?: string
 }) {
+  const hint = useId()
   return (
     <label className="field">
       <span>{name}</span>
@@ -71,11 +74,18 @@ export function Field({
           step={type === 'number' ? 'any' : undefined}
           disabled={disabled}
           aria-label={name}
+          aria-invalid={error || (type === 'number' && value === '') ? true : undefined}
+          aria-describedby={error ? hint : undefined}
           value={value}
           onChange={(e) => set(e.target.value)}
         />
         {unit && <small>{unit}</small>}
       </span>
+      {error && (
+        <span className="warn" role="alert" id={hint}>
+          {error}
+        </span>
+      )}
     </label>
   )
 }
@@ -85,12 +95,14 @@ export function Num({
   set,
   unit = '',
   negative = false,
+  error,
 }: {
   name: string
   value: number
   set: (x: number) => void
   unit?: string
   negative?: boolean
+  error?: string
 }) {
   return (
     <Field
@@ -99,6 +111,7 @@ export function Num({
       min={negative ? undefined : 0}
       unit={unit}
       value={Number.isFinite(value) ? value : ''}
+      error={error}
       set={(s) => set(s === '' ? NaN : Number(s))}
     />
   )

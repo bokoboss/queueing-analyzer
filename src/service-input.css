@@ -48,12 +48,13 @@
   color: #697a70;
 }
 .service-input .service-entry select {
+  flex: none;
+  min-width: 7.5rem;
   padding: 5px 2px 5px 10px;
   color: var(--green);
   background-color: #eef4ee;
   font-size: 14px;
   font-weight: 570;
-  max-width: 56%;
   border-radius: 0 8px 8px 0;
   border-left: 1px solid #d9e2d8;
 }
@@ -74,6 +75,9 @@
 .setup .service-input,
 .formgrid .service-input {
   margin: 14px 0;
+}
+.formgrid:has(> .service-input) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
 .setup .service-input > label,
 .formgrid .service-input > label {

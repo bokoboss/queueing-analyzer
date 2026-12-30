@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FileInput, Plus, SlidersHorizontal, Trash2, ListChecks, Play } from 'lucide-react'
 import { type DesInput, type Arrival, type Service } from './des/types'
 import { desSchema } from './des/schema'
@@ -9,6 +9,8 @@ import { display } from './trace'
 import { ServiceSetting } from './ServiceInput'
 import { importedSourcePrefix, scenarioLabel } from './scenarioLabel'
 import { excel, guess, sheet, periods, type Mapping, type ImportKind } from './import'
+import { guidedPeriod } from './guidedScenario'
+import { fmt, range, span } from './guided/model'
 
 interface Settings {
   s: Scenario
@@ -181,6 +183,8 @@ export function Inputs({
     t = translate(en)
   const set = (patch: Partial<DesInput>) => change({ ...s, des: { ...d, ...patch } })
   const arr = (p: Partial<Arrival>) => set({ arrival: { ...a, ...p } })
+  const issues = disabled ? inputIssues(s, en) : []
+  const errorFor = (key: string) => issues.find((x) => x.field === 'des.' + key)?.message
   return (
     <aside className="panel controls setup" inert={previewing}>
       <div className="spread subhead">
@@ -215,18 +219,21 @@ export function Inputs({
           <Num
             name={t('จำนวนรถต่อกลุ่ม', 'Group size')}
             value={a.group}
+            error={errorFor('arrival.group')}
             set={(group) => arr({ group })}
             unit={t('คัน', 'veh')}
           />
           <Num
             name={t('ระยะห่างในกลุ่ม', 'Within-group spacing')}
             value={a.spacing}
+            error={errorFor('arrival.spacing')}
             set={(spacing) => arr({ spacing })}
             unit={t('วินาที', 's')}
           />
           <Num
             name={t('รอบการมาถึง', 'Cycle')}
             value={a.cycle}
+            error={errorFor('arrival.cycle')}
             set={(cycle) => arr({ cycle })}
             unit={t('วินาที', 's')}
           />
@@ -236,6 +243,7 @@ export function Inputs({
         <Num
           name={t('อัตรารถเข้า', 'Arrival rate')}
           value={a.rate}
+          error={errorFor('arrival.rate')}
           set={(rate) => arr({ rate })}
           unit={t('คัน/ชม.', 'veh/h')}
         />
@@ -244,6 +252,7 @@ export function Inputs({
         <Num
           name={t('จำนวนรถในช่วงวัดผล', 'Count in measurement period')}
           value={a.count}
+          error={errorFor('arrival.count')}
           set={(count) => arr({ count })}
           unit={t('คัน', 'veh')}
         />
@@ -284,12 +293,14 @@ export function Inputs({
       <Num
         name={t('ช่องบริการ', 'Service channels')}
         value={d.lanes}
+        error={errorFor('lanes') ?? errorFor('lossK')}
         set={(lanes) => set({ lanes })}
         unit={t('ช่อง', 'lanes')}
       />
       <Num
         name={t('ระยะสะสมรถ', 'Available storage')}
         value={d.storage}
+        error={errorFor('storage') ?? errorFor('reserve')}
         set={(storage) => set({ storage })}
         unit={t('เมตร', 'm')}
       />
@@ -297,6 +308,7 @@ export function Inputs({
         <Num
           name={t('ระยะครอบครองต่อคัน', 'Occupied pitch')}
           value={d.pitch}
+          error={errorFor('pitch')}
           set={(pitch) => set({ pitch })}
           unit={t('เมตร', 'm')}
         />
@@ -322,6 +334,11 @@ export function Inputs({
   )
 }
 export function validation(s: Scenario, en: boolean) {
+  return inputIssues(s, en)
+    .map(({ label, message }) => label + ' — ' + message)
+    .join(' · ')
+}
+function inputIssues(s: Scenario, en: boolean) {
   const r = scenarioSchema.safeParse(s)
   const t = translate(en)
   const fields: Record<string, string> = {
@@ -332,6 +349,9 @@ export function validation(s: Scenario, en: boolean) {
     'des.arrival.spacing': t('ระยะห่างในกลุ่ม (วินาที)', 'Within-group spacing (s)'),
     'des.arrival.cycle': t('รอบการมาถึง (วินาที)', 'Arrival cycle (s)'),
     'des.arrival.periods': t('ตารางปริมาณรถ', 'Demand profile'),
+    'des.arrival': t('ปริมาณรถ', 'Demand'),
+    'des.reserve': t('ระยะเว้น', 'Reserve'),
+    'des.lossK': t('ความจุรวม', 'System capacity'),
     'des.lanes': t('จำนวนช่องบริการ', 'Service channels'),
     'des.storage': t('ระยะสะสมรถ (เมตร)', 'Storage length (m)'),
     'des.pitch': t('ระยะครอบครองต่อคัน (เมตร)', 'Occupied length per vehicle (m)'),
@@ -350,23 +370,27 @@ export function validation(s: Scenario, en: boolean) {
     ),
     PLATOON_COUNT_MISMATCH: t('ยอดรายช่วงไม่ตรงกับจำนวนรถตามรอบ', 'Counts disagree with the platoon schedule.'),
     RESERVE_EXCEEDS_STORAGE: t('ระยะเว้นมากกว่าพื้นที่สะสมรถ', 'Reserve exceeds available storage.'),
+    K_BELOW_LANE_COUNT: t('ความจุรวมต้องไม่น้อยกว่าจำนวนช่องบริการ', 'Capacity must include all service channels.'),
+    DES_RUN_SIZE_LIMIT: t(
+      'ลดจำนวนรถหรือจำนวนช่องต่อการจำลอง',
+      'Reduce the number of vehicles or channels per run.',
+    ),
   }
   return r.success
-    ? ''
-    : r.error.issues
-        .slice(0, 4)
-        .map((x) => {
-          const field = x.path.join('.')
-          const msg =
-            x.code === 'too_small'
-              ? t('ระบุค่าอย่างน้อย ', 'Minimum ') + String(x.minimum)
-              : x.code === 'too_big'
-                ? t('ระบุค่าไม่เกิน ', 'Maximum ') + String(x.maximum)
-                : (actions[x.message] ??
-                  (x.code === 'custom' ? x.message : t('ตรวจรูปแบบตัวเลขและหน่วย', x.message)))
-          return (fields[field] ?? field) + ' — ' + msg
-        })
-        .join(' · ')
+    ? []
+    : r.error.issues.slice(0, 4).map((x) => {
+        const field = x.path.join('.')
+        const msg =
+          x.code === 'too_small'
+            ? t('ระบุค่าอย่างน้อย ', 'Minimum ') + String(x.minimum)
+            : x.code === 'too_big'
+              ? t('ระบุค่าไม่เกิน ', 'Maximum ') + String(x.maximum)
+              : (actions[x.message] ??
+                (x.code === 'custom'
+                  ? x.message
+                  : t('ตรวจรูปแบบตัวเลขและหน่วย', 'Check the number and its units.')))
+        return { field, label: fields[field] ?? field, message: msg }
+      })
 }
 export function Advanced({
   s: base,
@@ -824,7 +848,20 @@ export function Metadata({
     t = translate(en)
   // Arrival rows are stored as offsets. Editing their origin would silently move every observation.
   const clockLocked = !!s.demandImport || s.guide?.input === 'table' || s.guide?.input === 'times'
-  const checked = projectSchema.safeParse(snapshot(b, a))
+  const windowEdit = useMemo(
+    () => guidedPeriod(s, a.start, a.des.duration, en),
+    [s, a.start, a.des.duration, en],
+  )
+  const rebuilt = windowEdit?.scenario
+  const candidate = rebuilt
+    ? {
+        ...a,
+        des: rebuilt.des,
+        guide: rebuilt.guide,
+        source: a.source === s.source ? rebuilt.source : a.source,
+      }
+    : a
+  const checked = projectSchema.safeParse(snapshot(b, candidate))
   const issue = checked.error?.issues[0]
   const reason = !issue
     ? ''
@@ -845,13 +882,13 @@ export function Metadata({
                   'ระยะเวลาวัดต้องสอดคล้องกับเวลารถมาถึง ตรวจช่วงเวลาในข้อมูลรถ',
                   'The period must match the arrival schedule. Check the arrival times.',
                 )
-              : validation(a, en) ||
+              : validation(candidate, en) ||
                 t('โปรดตรวจข้อมูลโครงการและช่วงเวลาอีกครั้ง', 'Check the project details and time window.')
   const field = (k: keyof Project, name: string) => (
     <Field name={name} value={String(b[k])} set={(v) => set({ ...b, [k]: v })} />
   )
   const f = (k: keyof Scenario, name: string, type = 'text') => (
-    <Field name={name} type={type} value={String(a[k] ?? '')} set={(v) => edit({ ...a, [k]: v })} />
+    <Field name={name} type={type} value={String(candidate[k] ?? '')} set={(v) => edit({ ...a, [k]: v })} />
   )
   return (
     <Dialog title={t('ข้อมูลโครงการและช่วงวิเคราะห์', 'Project and analysis period')} close={close} wide>
@@ -920,11 +957,31 @@ export function Metadata({
           name={t('ระยะเวลาวัด', 'Period')}
           type="number"
           disabled={clockLocked}
-          min={0.001}
-          unit="s"
+          min={windowEdit ? 60 : 0.001}
+          unit={t('วินาที', 's')}
           value={Number.isFinite(a.des.duration) ? a.des.duration : ''}
           set={(text) => edit({ ...a, des: { ...a.des, duration: text === '' ? NaN : Number(text) } })}
         />
+        {windowEdit && (
+          <div style={{ gridColumn: '1 / -1' }} data-testid="period-preview">
+            {windowEdit.draft ? (
+              <p className="notice" aria-live="polite">
+                <strong>
+                  {range(windowEdit.draft, en)} · {span(a.des.duration, en)}
+                </strong>
+                <br />
+                {t(
+                  'คงยอดรถ ' + fmt(+windowEdit.draft.total) + ' คัน และปรับจังหวะรถเข้าให้พอดีกับช่วงเวลานี้',
+                  'Keeps the vehicle count at ' +
+                    fmt(+windowEdit.draft.total) +
+                    ' and adjusts arrival times to fit.',
+                )}
+              </p>
+            ) : (
+              <Warning>{windowEdit.error}</Warning>
+            )}
+          </div>
+        )}
         <Num name={t('ปีวิเคราะห์ ค.ศ.', 'Analysis year')} value={a.year} set={(year) => edit({ ...a, year })} />
         {f('phase', t('ระยะโครงการ', 'Project phase'))}
         <Select
@@ -968,10 +1025,20 @@ export function Metadata({
           />
         ))}
       </div>
-      {reason && <Warning>{reason}</Warning>}
+      {windowEdit?.error ? (
+        <small>
+          {t('ตรวจเวลาเริ่มและระยะเวลาวัดก่อนบันทึก', 'Check the start time and period before saving.')}
+        </small>
+      ) : (
+        reason && <Warning>{reason}</Warning>
+      )}
       <div className="actions">
         <button onClick={close}>{t('ยกเลิก', 'Cancel')}</button>
-        <button className="primary" disabled={!checked.success} onClick={() => apply(b, a)}>
+        <button
+          className="primary"
+          disabled={!checked.success || !!windowEdit?.error}
+          onClick={() => apply(b, candidate)}
+        >
           {t('บันทึกข้อมูล', 'Apply')}
         </button>
       </div>

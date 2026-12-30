@@ -60,8 +60,8 @@ export function Welcome({ en, create, load, demo }: WelcomeProps) {
           <h2>{t('ตัวอย่างแถวคอยหน้าไม้กั้น', 'Gate queue example')}</h2>
           <p>
             {t(
-              'ใช้ข้อมูลสมมติเปรียบเทียบเวลาบริการ 4 แบบ แล้วดูว่าแถวคอยจะล้นพื้นที่สะสมเมื่อใด',
-              'Compare four service times using sample data to see when the queue exceeds the available space.',
+              'ลองเวลาผ่านประตู 4 แบบ แล้วดูว่าเมื่อไรแถวรถจะล้นพื้นที่',
+              'Try four service times and see when the queue runs out of space.',
             )}
           </p>
           <button className="demo-link" data-testid="try-example" onClick={demo}>

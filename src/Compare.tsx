@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Download, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import type { Criterion, Scenario, ComparisonRow, Metric } from './domain'
 import { appliedGrid, freshCriterion, optimum, type Grid, gridValues } from './design'
@@ -18,11 +18,23 @@ interface ComparisonProps {
   inspect: (a: ComparisonRow) => void
   busy: boolean
   edit: () => void
+  onDraftChange: () => void
 }
 export function Compare(props: ComparisonProps) {
   return <ComparisonForm key={props.s.id} {...props} />
 }
-function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, excluded }: ComparisonProps) {
+function ComparisonForm({
+  s,
+  en,
+  rows,
+  evaluate,
+  add,
+  inspect,
+  busy,
+  edit,
+  excluded,
+  onDraftChange,
+}: ComparisonProps) {
   const applied = appliedGrid(rows)
   const t = translate(en),
     [c, change] = useState(s.criterion),
@@ -65,13 +77,47 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
       ...rows.map((r) => (des ? Math.max(r.summary.peak ?? 0, r.summary.storage ?? 0) : r.summary.wait) ?? 0),
     ) * 1.13
   const best = optimum(rows, g.variable)
-  const ready =
-    c.metric === 'none' ||
-    (c.source.trim() &&
-      c.source.length <= 256 &&
-      Number.isFinite(c.threshold) &&
-      c.threshold >= 0 &&
-      (c.metric !== 'risk' || c.threshold <= 1))
+  const sourceError =
+    c.metric === 'none'
+      ? undefined
+      : !c.source.trim()
+        ? t(
+            'ระบุที่มาของเกณฑ์ เช่น ข้อกำหนดโครงการและปีที่ใช้',
+            'Enter the source, e.g. the project specification and year.',
+          )
+        : c.source.length > 256
+          ? t('ที่มาและฉบับยาวเกิน 256 ตัวอักษร', 'Source exceeds 256 characters.')
+          : undefined
+  const thresholdError =
+    c.metric !== 'none' &&
+    (!Number.isFinite(c.threshold) || c.threshold < 0 || (c.metric === 'risk' && c.threshold > 1))
+      ? c.metric === 'risk'
+        ? t('ใส่สัดส่วนตั้งแต่ 0 ถึง 1', 'Enter a fraction between 0 and 1.')
+        : t('ใส่ค่าตั้งแต่ 0 ขึ้นไป', 'Enter zero or a positive number.')
+      : undefined
+  const ready = !sourceError && !thresholdError
+  const criteria = useRef<HTMLFieldSetElement>(null)
+  const editingTop = useRef<number | null>(null)
+  // On narrow screens results precede the form. Hiding stale results must
+  // not move the field being edited off screen in browsers without scroll anchoring.
+  useLayoutEffect(() => {
+    if (editingTop.current === null || !criteria.current) return
+    const shift = criteria.current.getBoundingClientRect().top - editingTop.current
+    editingTop.current = null
+    if (shift) window.scrollBy(0, shift)
+  })
+  const results = useRef<HTMLDivElement>(null)
+  const submitted = useRef(false)
+  function submit(grid?: Grid) {
+    submitted.current = true
+    evaluate(c, grid)
+  }
+  useEffect(() => {
+    if (!submitted.current || !rows.length) return
+    submitted.current = false
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ block: 'start' })
+  }, [rows])
   let valid = g.variable !== 'hourly' || (g.low >= 3600 / 604800 && g.high <= 3600000)
   try {
     gridValues(g)
@@ -160,9 +206,23 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
   }
   return (
     <>
-      <aside className="panel controls">
+      <fieldset
+        className="panel controls"
+        id="compare-criteria"
+        aria-labelledby="criteria-heading"
+        aria-busy={busy}
+        tabIndex={-1}
+        ref={criteria}
+        onChange={(event) => {
+          editingTop.current = event.currentTarget.getBoundingClientRect().top
+          onDraftChange()
+        }}
+        disabled={busy}
+      >
         <div className="spread subhead">
-          <h2>{t('เงื่อนไขการออกแบบ', 'Design criteria')}</h2>
+          <h2 id="criteria-heading">
+            {busy ? t('กำลังเปรียบเทียบ…', 'Comparing…') : t('เงื่อนไขการออกแบบ', 'Design criteria')}
+          </h2>
           <SlidersHorizontal />
         </div>
         {excluded > 0 && (
@@ -193,11 +253,13 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
               name={t('ค่าที่กำหนด', 'Threshold')}
               unit={c.metric === 'Lq' ? s.quick.unit : c.unit}
               value={c.threshold}
+              error={thresholdError}
               set={(threshold) => change({ ...c, threshold })}
             />
             <Field
               name={t('ที่มาและฉบับ', 'Source and edition')}
               value={c.source}
+              error={sourceError}
               set={(source) => change({ ...c, source })}
             />
             <Select
@@ -206,9 +268,6 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
               set={(status) => change({ ...c, status })}
               items={{ draft: t('ร่าง', 'Draft'), reviewed: t('ทบทวนแล้ว', 'Reviewed') }}
             />
-            {c.source.length > 256 && (
-              <Warning>{t('ที่มาและฉบับยาวเกิน 256 ตัวอักษร', 'Source exceeds 256 characters.')}</Warning>
-            )}
             {c.metric === 'risk' && (
               <small>
                 {t(
@@ -226,7 +285,7 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
             )}
           </p>
         )}
-        <button className="outline full" onClick={() => evaluate(c)} disabled={!ready || busy}>
+        <button className="outline full" onClick={() => submit()} disabled={!ready || busy}>
           {t('เปรียบเทียบทุกทางเลือก', 'Compare scenarios')}
         </button>
         {des && (
@@ -272,13 +331,24 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
             <button
               className="primary full"
               disabled={c.metric === 'none' || !ready || busy || !valid}
-              onClick={() => {
-                evaluate(c, g)
-              }}
+              onClick={() => submit(g)}
             >
               <Search />
               {t('ตรวจทุกค่า', 'Scan grid')}
             </button>
+            {(c.metric === 'none' || !ready) && (
+              <small className="compare-hint">
+                {c.metric === 'none'
+                  ? t(
+                      'เลือกตัวชี้วัดและใส่ที่มาของเกณฑ์ก่อนตรวจทุกค่า',
+                      'Choose a metric and enter its source before scanning.',
+                    )
+                  : t(
+                      'ตรวจช่องที่แจ้งเตือนด้านบนก่อนเปรียบเทียบหรือตรวจทุกค่า',
+                      'Correct the highlighted fields above before comparing or scanning.',
+                    )}
+              </small>
+            )}
             {!valid && (
               <Warning>
                 {t('กำหนด 1–200 จุด ขั้นต้องมากกว่าศูนย์', 'Use 1–200 points and a positive step.')}
@@ -311,11 +381,11 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
             </small>
           </>
         )}
-        <button className="outline full" onClick={edit}>
+        <button className="outline full" onClick={edit} disabled={busy}>
           {t('แก้ไขข้อมูลกรณีฐาน', 'Edit active scenario')}
         </button>
-      </aside>
-      <div className="stack">
+      </fieldset>
+      <div className="stack" ref={results} tabIndex={-1}>
         {changed && (
           <Warning>
             {t(
@@ -326,6 +396,26 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
         )}
         {rows.length > 0 && !changed && (
           <>
+            {actualGrid && (
+              <div className="notice" role="status">
+                {best ? (
+                  <div className="spread wrap">
+                    {variables[g.variable]} · {best.testValue}
+                    <button className="outline" onClick={() => add(best.scenario)}>
+                      <Plus />
+                      {t('บันทึกเป็นทางเลือก', 'Save as scenario')}
+                    </button>
+                  </div>
+                ) : rows.every((r) => r.reason.includes('NO_DEMAND')) ? (
+                  t(
+                    'ยังเลือกค่าที่ผ่านเกณฑ์ไม่ได้ เพราะไม่มีรถในทุกกรณีที่ทดสอบ โปรดตรวจยอดรถและช่วงเวลา',
+                    'No vehicles in any test. Check the arrival counts and time window before choosing a design.',
+                  )
+                ) : (
+                  t('ไม่มีจุดที่ยืนยันว่าผ่านในชุดที่ตรวจ', 'No tested point confirmed to meet the criterion.')
+                )}
+              </div>
+            )}
             <section className="card panel bars">
               <div className="spread wrap">
                 <h2>
@@ -436,26 +526,6 @@ function ComparisonForm({ s, en, rows, evaluate, add, inspect, busy, edit, exclu
                     'Storage varies by lane. See lane results in calculation details.',
                   )}
                 </p>
-              )}
-              {actualGrid && (
-                <div className="notice">
-                  {best ? (
-                    <div className="spread wrap">
-                      {variables[g.variable]} · {best.testValue}
-                      <button className="outline" onClick={() => add(best.scenario)}>
-                        <Plus />
-                        {t('บันทึกเป็นทางเลือก', 'Save as scenario')}
-                      </button>
-                    </div>
-                  ) : rows.every((r) => r.reason.includes('NO_DEMAND')) ? (
-                    t(
-                      'ยังเลือกค่าที่ผ่านเกณฑ์ไม่ได้ เพราะไม่มีรถในทุกกรณีที่ทดสอบ โปรดตรวจยอดรถและช่วงเวลา',
-                      'No vehicles in any test. Check the arrival counts and time window before choosing a design.',
-                    )
-                  ) : (
-                    t('ไม่มีจุดที่ยืนยันว่าผ่านในชุดที่ตรวจ', 'No tested point confirmed to meet the criterion.')
-                  )}
-                </div>
               )}
             </section>
           </>

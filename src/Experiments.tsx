@@ -9,6 +9,7 @@ import { trialName } from './guided/alternatives'
 import { ServiceInput } from './ServiceInput'
 import { validService, type ServiceUnit } from './serviceRate'
 import { display } from './trace'
+import { startJob } from './workerClient'
 import './experiments.css'
 
 type Choice = { scenario: Scenario; run: Run }
@@ -47,6 +48,7 @@ export function useExperiments(
   const [batch, set] = useState<Batch>()
   const id = run?.runId
   const [job, request] = useState<{ id: string; test: Test }>()
+  const [attempt, retry] = useState(0)
   const active = batch && batch.id === id ? batch : undefined
   const test = job?.id === id ? job?.test : undefined
   const d = s?.des
@@ -82,33 +84,28 @@ export function useExperiments(
       if (dual) tasks.push(variant(s, test.seconds, test.unit, en, draft, true))
     }
     set({ id, tests: [] })
-    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
-    let stopped = false
     const tests: Choice[] = []
-    const start = () => w.postMessage({ type: 'run', scenario: tasks[tests.length] })
-    const failed = () => {
-      if (stopped) return
-      set({ id, tests: [], error: 'failed' })
-      w.terminate()
-    }
-    w.onerror = failed
-    w.onmessage = ({ data }) => {
-      if (stopped || data.progress) return
-      if (!data.run?.des) return failed()
-      tests.push({ scenario: tasks[tests.length], run: data.run })
-      if (tests.length < tasks.length) {
-        start()
-        return
-      }
-      w.terminate()
-      set({ id, tests, selected: test ? tests[dual ? (test.alternate ? 2 : 1) : 0] : undefined })
-    }
-    start()
-    return () => {
-      stopped = true
-      w.terminate()
-    }
-  }, [id, s, available, dual, test])
+    const failed = () => set({ id, tests: [], error: 'failed' })
+    return startJob(
+      { type: 'run', scenario: tasks[0] },
+      (data, worker) => {
+        if (data.progress) return
+        if (!data.run?.des) {
+          worker.terminate()
+          failed()
+          return
+        }
+        tests.push({ scenario: tasks[tests.length], run: data.run })
+        if (tests.length < tasks.length) {
+          worker.postMessage({ type: 'run', scenario: tasks[tests.length] })
+          return
+        }
+        worker.terminate()
+        set({ id, tests, selected: test ? tests[dual ? (test.alternate ? 2 : 1) : 0] : undefined })
+      },
+      failed,
+    )
+  }, [id, s, available, dual, test, attempt])
   const selected = active?.selected
   const rows: Choice[] = s && run ? [{ scenario: s, run }, ...(active?.tests ?? [])] : []
   const busy =
@@ -136,7 +133,14 @@ export function useExperiments(
       ? t('กำลังเปรียบเทียบ…', 'Comparing…')
       : ''
   const chart = message ? (
-    <p role={active?.error ? 'alert' : 'status'}>{message}</p>
+    <p role={active?.error ? 'alert' : 'status'}>
+      {message}
+      {active?.error && (
+        <button className="outline" onClick={() => retry(attempt + 1)}>
+          {t('ลองอีกครั้ง', 'Try again')}
+        </button>
+      )}
+    </p>
   ) : rows.length > 1 ? (
     <Alternatives
       en={en}

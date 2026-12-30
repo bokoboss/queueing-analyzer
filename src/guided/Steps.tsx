@@ -680,6 +680,9 @@ export function Steps({
 }) {
   const previews = lines(d, en, v)
   const names = labels(en)
+  const shortNames = en
+    ? ['Gate', 'Count', 'Pattern', 'Lanes', 'Review']
+    : ['จุดตรวจ', 'ยอดรถ', 'จังหวะ', 'ช่องทาง', 'ตรวจทาน']
   const t = translate(en)
   return (
     <aside className={step === 0 ? 'first' : ''}>
@@ -698,10 +701,11 @@ export function Steps({
               onClick={() => edit(index)}
             >
               <span className="disc">{complete ? <Check /> : i + 1}</span>
-              <span>
+              <span className="step-description">
                 {names[index]}
                 {complete && <small>{previews[index]}</small>}
               </span>
+              <span className="step-short">{shortNames[index]}</span>
             </button>
           )
         })}
