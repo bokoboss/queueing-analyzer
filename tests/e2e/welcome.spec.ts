@@ -152,6 +152,7 @@ test('Storage restrictions still allow a deliberate demo and JSON access', async
   })
   await page.goto('./')
   await expect(page.getByRole('alert')).toContainText('JSON')
+  await expect(page.getByTestId('resume-project')).toHaveCount(0)
   await page.getByTestId('language').click()
   await page.getByTestId('projects').click()
   await expect(page.getByTestId('import-json')).toBeVisible()
@@ -159,4 +160,106 @@ test('Storage restrictions still allow a deliberate demo and JSON access', async
   await page.getByTestId('try-example').click()
   await expect(page.getByTestId('metric-peakM')).toContainText('48')
   await expect(page.getByRole('alert')).toContainText('Back up JSON')
+})
+
+test('New visits start at home, and only an explicit resume activates the last saved scenario', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('try-example').click()
+  const scenario = page.getByTestId('scenario')
+  await scenario.selectOption({ index: 1 })
+  await expect(page.getByTestId('metric-peakM')).toContainText('42')
+  const id = await scenario.inputValue()
+  await page.getByTestId('save').click()
+  await expect(page.getByRole('status')).toContainText('บันทึกในเครื่องแล้ว')
+  await page.goto('./')
+  const resume = page.getByTestId('resume-project')
+  await expect(resume).toHaveAccessibleName('ทำงานต่อจากครั้งก่อน')
+  await expect(resume).toHaveAccessibleDescription('โครงการตัวอย่าง')
+  await expect(page.locator('nav')).toHaveCount(0)
+  await expect(page.getByTestId('metric-peakM')).toHaveCount(0)
+  await page.reload()
+  await expect(resume).toBeVisible()
+  await page.getByTestId('language').click()
+  await expect(resume).toHaveAccessibleName('Resume last project')
+  if (page.viewportSize()!.width === 390) {
+    for (const [width, height] of [
+      [320, 568],
+      [390, 664],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(() => document.fonts.ready)
+      for (const key of ['resume-project', 'new-project', 'projects', 'try-example'])
+        await expect(page.getByTestId(key)).toBeInViewport({ ratio: 1 })
+    }
+  }
+  await page.getByTestId('projects').click()
+  await expect(page.getByTestId('import-json')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await resume.click()
+  await expect(scenario).toHaveValue(id)
+  await expect(page.getByTestId('metric-peakM')).toContainText('42')
+})
+
+test('Refreshing each menu stays on the same project, independently of another tab', async ({
+  page,
+  context,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await save(page)
+  const id = await page.getByTestId('scenario').inputValue()
+  const other = await context.newPage()
+  await other.goto('./')
+  await expect(other.getByTestId('resume-project')).toBeVisible()
+  await other.getByTestId('new-project').click()
+  await other.getByRole('button', { name: 'Manual project setup' }).click()
+  await other.getByRole('dialog').getByLabel('Name').fill('Second project')
+  await other.getByRole('button', { name: 'Save', exact: true }).click()
+  await save(other)
+  for (const [menu, selector] of [
+    ['des', '[data-testid="metric-peakM"]'],
+    ['compare', '.barrow'],
+    ['report', '[data-testid="open-export"]'],
+    ['quick', '[data-testid="quick-Wq"]'],
+  ]) {
+    const tab = page.getByTestId('nav-' + menu)
+    if (menu !== 'des') await tab.click()
+    await expect(page.locator(selector).first()).toBeVisible()
+    await page.reload()
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator(selector).first()).toBeVisible()
+    await expect(page.getByTestId('scenario')).toHaveValue(id)
+  }
+  await other.reload()
+  await expect(other.locator('main h1')).toHaveText('Second project')
+  await other.close()
+})
+
+test('Refreshing a guided draft preserves its step without saving it over an existing project', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await page.getByTestId('save').click()
+  await expect(page.getByRole('status')).toContainText('บันทึกในเครื่องแล้ว')
+  await page.goto('./')
+  await page.getByTestId('new-project').click()
+  await page.getByLabel('ชื่อจุดที่ตรวจ').fill('ทางออก B')
+  await page.getByTestId('guided-next').click()
+  const count = page.getByRole('textbox', { name: /จำนวนรถทั้งหมด/ })
+  await count.fill('342')
+  await page.reload()
+  await expect(count).toHaveValue('342')
+  await page.getByRole('button', { name: 'ย้อนกลับ' }).click()
+  await expect(page.getByLabel('ชื่อจุดที่ตรวจ')).toHaveValue('ทางออก B')
+  await page.getByRole('button', { name: 'ยกเลิก' }).click()
+  await page.reload()
+  await expect(page.getByTestId('resume-project')).toContainText('โครงการตัวอย่าง')
+  await page.getByTestId('resume-project').click()
+  await expect(page.getByTestId('metric-arrivals').locator('strong')).toHaveText('300')
 })

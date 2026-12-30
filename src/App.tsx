@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   BookOpen,
@@ -34,6 +34,7 @@ import {
   type Criterion,
 } from './domain'
 import { restore, persist, getPreference, setPreference } from './store'
+import { saveTab, takeReload, type TabState } from './reload'
 import { translate, Warning } from './ui'
 import { Projects } from './Projects'
 import { Brand, DemoNotice, Welcome } from './Welcome'
@@ -54,14 +55,31 @@ import { guidedDraft, guidedProject, arrivalDescription, gateLabel } from './gui
 import { TrialActions, useExperiments } from './Experiments'
 import { isFull, previewProject, refreshTrial } from './guided/alternatives'
 
-type View = 'des' | 'quick' | 'compare' | 'report'
+type View = TabState['view']
 type Modal = 'projects' | 'advanced' | 'sampling' | 'import' | 'meta' | 'details' | 'export' | ''
-type Entry = 'new' | 'append' | 'edit' | 'example'
+type Entry = NonNullable<TabState['form']>['entry']
+function comparisonJob(project: Project, base: Scenario, grid?: Grid): Job {
+  return {
+    type: 'compare',
+    scenarios: [
+      base,
+      ...project.scenarios.filter(
+        (a) =>
+          a.id !== base.id &&
+          a.mode === base.mode &&
+          (base.mode === 'des' || base.quick.unit === a.quick.unit),
+      ),
+    ],
+    criterion: base.criterion,
+    grid,
+  }
+}
 export function App() {
   const [en, language] = useState(() => getPreference('qa2.lang') === 'en'),
     t = translate(en)
-  // undefined while restoring, null when the user has not chosen a project.
+  // Keep a suggested project separate from the active one. The welcome page must never autosave.
   const [p, setProject] = useState<Project | null>(),
+    [latest, setLatest] = useState<Pick<Project, 'name' | 'projectId'>>(),
     [view, tab] = useState<View>('des'),
     [modal, popup] = useState<Modal>(''),
     [initial, setInitial] = useState('')
@@ -83,7 +101,8 @@ export function App() {
   const s = p?.scenarios.find((x) => x.id === p.activeId)
   const [entry, enter] = useState<Entry>()
   const wizard = useRef<WizardProgress>(null)
-  // A draft stays in memory when the user detours to the example, never in its saved project.
+  const [resumedForm, setResumedForm] = useState<WizardProgress>()
+  // A draft never becomes part of the example project.
   const [held, hold] = useState<WizardProgress>()
   const [manual, setManual] = useState(false)
   const draft = useMemo(() => (s?.guide ? guidedDraft(s, en) : undefined), [s, en])
@@ -148,38 +167,93 @@ export function App() {
     popup('')
     setInitial('')
   }
-  function open(q: Project, auto = false) {
+  function open(q: Project, auto = false, target?: View) {
     if (entry !== 'example' && q.projectId !== p?.projectId) hold(undefined)
     clear()
     close()
+    setLatest(undefined)
+    setResumedForm(undefined)
     setProject(q)
     enter(undefined)
     setManual(false)
     toggle(false)
     const active = q.scenarios.find((x) => x.id === q.activeId)
-    tab(active?.mode ?? 'des')
-    if (active && (auto || (active.mode === 'des' && active.guide && guidedDraft(active)))) compute(active)
+    tab(active && (target === 'compare' || target === 'report') ? target : (active?.mode ?? 'des'))
+    if (active && target === 'compare') {
+      start(comparisonJob(q, active))
+      return
+    }
+    if (
+      active &&
+      (auto || target === 'report' || (active.mode === 'des' && active.guide && guidedDraft(active)))
+    )
+      compute(active)
   }
+  function resume(q: Project, previous?: TabState) {
+    open(q, previous?.calculated || q.scenarios.every((x) => x.sourceType === 'synthetic'), previous?.view)
+    setManual(previous?.manual ?? false)
+    window.scrollTo(0, 0)
+  }
+  function showWelcome(q?: Project) {
+    setLatest(q && { name: q.name, projectId: q.projectId })
+    setProject(null)
+  }
+  async function continueProject() {
+    if (!latest) return
+    // Re-read the named project in case another tab edited it while this page was open.
+    setProject(undefined)
+    try {
+      const q = await restore(latest.projectId)
+      if (q?.projectId === latest.projectId) resume(q)
+      else showWelcome(q)
+    } catch {
+      saveFail(true)
+      showWelcome()
+    }
+  }
+  const saveOnLeave = useEffectEvent(() => {
+    if (p === undefined) return
+    saveTab({
+      projectId: p?.projectId,
+      activeId: p?.activeId,
+      revision: p?.revision,
+      view,
+      manual,
+      calculated: !!run,
+      form: entry && wizard.current ? { entry, progress: wizard.current } : undefined,
+      held,
+    })
+  })
   useEffect(() => {
     let live = true
-    restore()
+    const previous = takeReload()
+    const leave = () => saveOnLeave()
+    window.addEventListener('pagehide', leave)
+    restore(previous?.projectId)
+      .catch(() => {
+        if (live) saveFail(true)
+        return undefined
+      })
       .then((q) => {
         if (!live) return
-        if (q)
-          open(
-            q,
-            q.scenarios.every((x) => x.sourceType === 'synthetic'),
-          )
-        else setProject(null)
-      })
-      .catch(() => {
-        if (live) {
-          saveFail(true)
-          setProject(null)
+        const sameProject = q && q.projectId === previous?.projectId
+        if (sameProject) resume(q, previous)
+        else showWelcome(q)
+        const form = previous?.form
+        if (
+          form &&
+          (form.entry === 'new' ||
+            form.entry === 'example' ||
+            (sameProject && q.activeId === previous.activeId && q.revision === previous.revision))
+        ) {
+          enter(form.entry)
+          setResumedForm(form.progress)
         }
+        if (previous?.held) hold(previous.held)
       })
     return () => {
       live = false
+      window.removeEventListener('pagehide', leave)
       current.current?.()
     }
   }, [])
@@ -208,6 +282,7 @@ export function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [entry, modal, held])
   function leaveWizard() {
+    setResumedForm(undefined)
     const back = entry === 'example' && held
     enter(back ? 'new' : undefined)
     if (!back) hold(undefined)
@@ -217,7 +292,7 @@ export function App() {
   if (p === undefined)
     return (
       <main>
-        <p>{t('กำลังเปิดโครงการ', 'Loading project')}…</p>
+        <p>{t('กำลังเตรียมหน้าทำงาน', 'Loading workspace')}…</p>
       </main>
     )
   function projects(action = '') {
@@ -225,6 +300,7 @@ export function App() {
     popup('projects')
   }
   function begin(target: Entry) {
+    setResumedForm(undefined)
     if (target === 'example') hold(wizard.current ?? undefined)
     close()
     cancel()
@@ -321,7 +397,7 @@ export function App() {
           <Wizard
             key={entry}
             ref={wizard}
-            resume={entry === 'new' ? held : undefined}
+            resume={resumedForm ?? (entry === 'new' ? held : undefined)}
             en={en}
             busy={!!busy}
             error={error}
@@ -351,7 +427,13 @@ export function App() {
         </header>
         <main className="welcome-main">
           {storageWarning}
-          <Welcome en={en} create={() => begin('new')} load={() => projects()} demo={loadExample} />
+          <Welcome
+            en={en}
+            create={() => begin('new')}
+            load={() => projects()}
+            demo={loadExample}
+            latest={latest && { name: latest.name, resume: continueProject }}
+          />
           {footer}
         </main>
         {projectDialog}
@@ -412,20 +494,9 @@ export function App() {
   function evaluate(c: Criterion, grid?: Grid) {
     if (!s) return
     const next = { ...s, criterion: c }
-    const q = snapshot(project, next)
     if (JSON.stringify(s.criterion) !== JSON.stringify(c)) update(next)
     compare([])
-    start({
-      type: 'compare',
-      scenarios: [
-        next,
-        ...q.scenarios.filter(
-          (a) => a.id !== s.id && a.mode === s.mode && (s.mode === 'des' || s.quick.unit === a.quick.unit),
-        ),
-      ],
-      criterion: c,
-      grid,
-    })
+    start(comparisonJob(project, next, grid))
   }
   function navigate(v: View) {
     if (!s || !valid || busy) return
@@ -648,26 +719,7 @@ export function App() {
                     value={s.id}
                     disabled={!valid || !!busy}
                     onChange={(e) => {
-                      const next = project.scenarios.find((x) => x.id === e.target.value)!
-                      const mode = view
-                      open({ ...project, activeId: e.target.value }, true)
-                      if (mode === 'report') tab('report')
-                      if (mode === 'compare') {
-                        tab(mode)
-                        start({
-                          type: 'compare',
-                          scenarios: [
-                            next,
-                            ...project.scenarios.filter(
-                              (a) =>
-                                a.id !== next.id &&
-                                a.mode === next.mode &&
-                                (a.mode === 'des' || next.quick.unit === a.quick.unit),
-                            ),
-                          ],
-                          criterion: next.criterion,
-                        })
-                      }
+                      open({ ...project, activeId: e.target.value }, true, view)
                     }}
                   >
                     {p.scenarios.map((x) => (

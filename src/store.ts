@@ -53,11 +53,24 @@ export async function recent() {
     db.close()
   }
 }
-export async function restore() {
+export async function restore(projectId?: string) {
   const old = getPreference('queueingScenarios')
   if (old && !getPreference('qa2.legacyBackup')) setPreference('qa2.legacyBackup', old)
-  const { last } = await recent()
-  return last ? parseProject(last) : undefined
+  const db = await database()
+  try {
+    // An existing tab may be editing a different project from the last one saved in this browser.
+    const tx = db.transaction(['projects', 'prefs'], 'readonly')
+    const projects = tx.objectStore('projects')
+    if (projectId) {
+      const current = await projects.get(projectId)
+      if (current) return parseProject(current)
+    }
+    const id = await tx.objectStore('prefs').get('last')
+    const last = id && (await projects.get(id))
+    return last ? parseProject(last) : undefined
+  } finally {
+    db.close()
+  }
 }
 export function saveBlob(blob: Blob, name: string) {
   const a = document.createElement('a')

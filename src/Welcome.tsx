@@ -1,4 +1,4 @@
-import { ArrowRight, FolderOpen, HardDrive, Info, Plus } from 'lucide-react'
+import { ArrowRight, FolderOpen, HardDrive, History, Info, Plus } from 'lucide-react'
 import { engineVersion, type Scenario } from './domain'
 import { usesGateTemplate } from './scenarioLabel'
 import { translate } from './ui'
@@ -25,9 +25,11 @@ interface WelcomeProps {
   create: () => void
   load: () => void
   demo: () => void
+  latest?: { name: string; resume: () => void }
 }
-export function Welcome({ en, create, load, demo }: WelcomeProps) {
+export function Welcome({ en, create, load, demo, latest }: WelcomeProps) {
   const t = translate(en)
+  const resumeLabel = t('ทำงานต่อจากครั้งก่อน', 'Resume last project')
   return (
     <div className="welcome" data-testid="welcome">
       <section className="welcome-actions">
@@ -38,14 +40,34 @@ export function Welcome({ en, create, load, demo }: WelcomeProps) {
             'Check how far the queue may reach. Start with a vehicle count, service time or rate, and available space.',
           )}
         </p>
-        <button className="primary" data-testid="new-project" onClick={create}>
-          <Plus />
-          {t('เริ่มโครงการใหม่', 'New project')}
-        </button>
-        <button className="outline" data-testid="projects" onClick={load}>
-          <FolderOpen />
-          {t('เปิดโครงการเดิม', 'Open project')}
-        </button>
+        {latest && (
+          <button
+            className="primary welcome-resume"
+            data-testid="resume-project"
+            aria-label={resumeLabel}
+            aria-describedby="last-project-name"
+            onClick={latest.resume}
+          >
+            <History />
+            <span>
+              {resumeLabel}
+              <span id="last-project-name" title={latest.name} dir="auto">
+                {latest.name}
+              </span>
+            </span>
+            <ArrowRight />
+          </button>
+        )}
+        <div className={latest ? 'welcome-other' : undefined}>
+          <button className={latest ? 'outline' : 'primary'} data-testid="new-project" onClick={create}>
+            <Plus />
+            {t('เริ่มโครงการใหม่', 'New project')}
+          </button>
+          <button className="outline" data-testid="projects" onClick={load}>
+            <FolderOpen />
+            {t('เปิดโครงการเดิม', 'Open project')}
+          </button>
+        </div>
         <small>
           <HardDrive />
           {t(
