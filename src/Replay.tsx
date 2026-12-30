@@ -597,7 +597,12 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
       </div>
       <div className="tabs">
         {tabs.map((n, i) => (
-          <button key={i} className={tab === i ? 'active' : ''} onClick={() => select(i)}>
+          <button
+            key={i}
+            className={tab === i ? 'active' : ''}
+            aria-pressed={tab === i}
+            onClick={() => select(i)}
+          >
             {n}
           </button>
         ))}
@@ -793,8 +798,6 @@ const Ledger = memo(function Ledger({ r, s, en, inspect, row }: Props & { row: H
             t('คงเหลือ', 'Residual'),
             'Q max',
             'X max (m)',
-            'S (m)',
-            t('เกินสูงสุด (ม.)', 'Max excess (m)'),
             t('เวลาล้น (วิ.)', 'Exceed (s)'),
           ]}
           row={(p) => [

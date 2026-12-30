@@ -195,3 +195,30 @@ export function arrivalDescription(s: Scenario, en: boolean) {
   const v = demand(d, en)
   return 'reason' in v ? '' : describe(d, v, s.guide.mode, en)
 }
+
+// A total is a count over the entire window, not a repeating rate. Rebuild from
+// the saved inputs before editing the duration, while the old schedule is valid.
+export function guidedPeriod(previous: Scenario, start: string, duration: number, en = false) {
+  if (previous.guide?.input !== 'total') return
+  const d = guidedDraft(previous, en)
+  if (!d) return
+  const t = translate(en)
+  const origin = readTime(start)
+  if (!Number.isFinite(origin))
+    return { error: t('กรอกเวลาเริ่มวัดผล เช่น 07:00', 'Enter a start time, for example 07:00.') }
+  if (!Number.isFinite(duration) || duration < 60 || duration % 60 || duration >= 86400)
+    return {
+      error: t(
+        'ระยะเวลาวัดต้องเป็นนาทีเต็มและสั้นกว่า 24 ชั่วโมง กรอกเป็นวินาที เช่น 1,800 สำหรับ 30 นาที',
+        'Enter a period of whole minutes under 24 hours. Use seconds, for example 1,800 for 30 minutes.',
+      ),
+    }
+  const draft = { ...d, start, end: clock(origin + duration, false) }
+  const gap = problemAt(draft, 2, en).gap
+  if (gap)
+    return {
+      error: gap + t(' หรือเพิ่มระยะเวลาวัด', ' Or extend the period.'),
+    }
+  const unchanged = previous.des.duration === duration && previous.start === start
+  return { draft, scenario: unchanged ? previous : guidedScenario(draft, en, previous) }
+}

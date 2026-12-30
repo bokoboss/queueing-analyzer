@@ -118,7 +118,11 @@ const label = (id: string, en?: boolean) => (en || !Object.hasOwn(thai, id) ? id
 
 export function reportTitle(ctx: ReportContext) {
   const s = scenarioOf(ctx)
-  if (ctx.metric) return (ctx.en ? 'Calculation details for ' : 'รายละเอียดการคำนวณ ') + ctx.metric
+  if (ctx.metric) {
+    const step = ctx.run.trace.find((x) => x.stepId === ctx.metric || x.metricId === ctx.metric)
+    const label = step ? (ctx.en ? step.en : step.th) + ' · ' + ctx.metric : ctx.metric
+    return (ctx.en ? 'Calculation details for ' : 'รายละเอียดการคำนวณ ') + label
+  }
   if (ctx.run.quick)
     return (ctx.en ? 'Analytical queueing results for ' : 'ผลการวิเคราะห์ด้วยสมการ ') + ctx.run.quick.model
   if (s.direction === 'out')

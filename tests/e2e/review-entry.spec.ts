@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Project } from '../../src/domain'
 
@@ -10,10 +10,11 @@ const units = (p: Page) => p.getByRole('combobox', { name: /หน่วยอ�
 const m = (p: Page, id: string) => p.getByTestId('metric-' + id).locator('strong')
 const projectDialog = (p: Page) => p.getByTestId('projects').click()
 const currentName = (p: Page) => p.getByTestId('scenario').locator('option:checked')
+const activate = (target: Locator) => (test.info().project.use.hasTouch ? target.tap() : target.click())
 async function capture(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready)
   const width = page.viewportSize()!.width
-  if ([390, 1440].includes(width))
+  if ([360, 390, 1440].includes(width))
     await page.screenshot({
       path: 'output/playwright/review-entry-' + name + '-' + width + '.png',
       fullPage: true,
@@ -34,12 +35,12 @@ async function backup(page: Page, evidence?: string): Promise<Project> {
   return p
 }
 
-async function baseline(page: Page) {
+async function baseline(page: Page, unsure = false) {
   await page.getByTestId('new-project').click()
   await next(page)
   await page.getByRole('textbox', { name: /จำนวนรถทั้งหมด|Total vehicles/ }).fill('300')
   await next(page)
-  await page.getByRole('radio', { name: /มาเป็นกลุ่ม|In groups/ }).check()
+  await page.getByRole('radio', { name: unsure ? /ยังไม่แน่ใจ|Not sure/ : /มาเป็นกลุ่ม|In groups/ }).check()
   await next(page)
   await units(page).selectOption('hourly')
   await rate(page).fill('450')
@@ -54,6 +55,127 @@ test.beforeEach(async ({ page }) => {
   })
   await page.goto('./')
   await expect(page.getByTestId('welcome')).toBeVisible()
+})
+
+test('Both languages show all three launch actions above the fold including on short phones', async ({
+  page,
+}) => {
+  const viewport = page.viewportSize()!
+  const sizes =
+    viewport.width <= 440
+      ? [
+          [320, 568],
+          [360, 640],
+          [390, 664],
+        ]
+      : [[viewport.width, viewport.height]]
+  for (const en of [false, true]) {
+    if (en) await activate(page.getByTestId('language'))
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(() => document.fonts.ready)
+      for (const key of ['new-project', 'projects', 'try-example']) {
+        await expect(page.getByTestId(key), key + ' at width ' + width).toBeInViewport({ ratio: 1 })
+      }
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      if (width === viewport.width) await capture(page, en ? 'welcome-en' : 'welcome-th')
+    }
+  }
+  await activate(page.getByTestId('try-example'))
+  await expect(m(page, 'peakM')).toHaveText('48')
+})
+
+test('Step shortcuts stay reachable, skip unused steps, and revalidate changes on a forward jump', async ({
+  page,
+}) => {
+  await activate(page.getByTestId('new-project'))
+  const steps = page.getByRole('navigation', { name: 'ขั้นตอนกรอกข้อมูล' }).getByRole('button')
+  await expect(steps).toHaveCount(5)
+  for (const step of await steps.all()) {
+    await expect(step).toBeInViewport({ ratio: 1 })
+    const box = await step.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(steps.nth(1)).toBeDisabled()
+  await next(page)
+  const count = page.getByRole('textbox', { name: /จำนวนรถทั้งหมด/ })
+  await count.fill('1')
+  await expect(steps).toHaveCount(4)
+  await next(page)
+  await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
+  await capture(page, 'shortcuts-four')
+  await activate(steps.first())
+  await expect(page.getByLabel('เวลาเริ่ม')).toHaveValue('07:00')
+  await activate(steps.nth(1))
+  await expect(count).toHaveValue('1')
+  await count.fill('300')
+  await expect(steps).toHaveCount(5)
+  await activate(steps.nth(3))
+  await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByRole('alert')).toContainText('เลือกจังหวะ')
+  await page.getByRole('radio', { name: /ยังไม่แน่ใจ/ }).check()
+  await activate(steps.nth(3))
+  await expect(units(page)).toHaveValue('seconds')
+})
+
+test('Editing a guided period keeps all vehicles, both patterns and the wizard after reload', async ({
+  page,
+}) => {
+  await baseline(page, true)
+  const id = await page.getByTestId('scenario').inputValue()
+  await activate(page.locator('.period'))
+  const dialog = page.getByRole('dialog')
+  const input = dialog.getByLabel('ระยะเวลาวัด')
+  const apply = dialog.getByRole('button', { name: 'บันทึกข้อมูล' })
+  await input.fill('1801')
+  await expect(apply).toBeDisabled()
+  await expect(dialog.getByRole('alert')).toContainText('นาทีเต็ม')
+  await input.fill('1800')
+  const preview = page.getByTestId('period-preview')
+  await expect(preview).toContainText('07:00–07:30')
+  await expect(preview).toContainText('300 คัน')
+  await expect(dialog.getByLabel('แหล่งที่มา / ฉบับ')).toHaveValue(/ทุก 60 วินาที/)
+  await preview.scrollIntoViewIfNeeded()
+  await capture(page, 'period-preview')
+  await activate(apply)
+  await expect(m(page, 'peakM')).toHaveText('486')
+  await expect(m(page, 'arrivals')).toHaveText('300')
+  await activate(page.getByTestId('save'))
+  await expect(page.getByRole('status').filter({ hasText: 'บันทึกในเครื่องแล้ว' })).toBeVisible()
+  await page.reload()
+  await expect(m(page, 'arrivals')).toHaveText('300')
+  await expect(m(page, 'peakM')).toHaveText('486')
+  await expect(page.getByTestId('scenario')).toHaveValue(id)
+  const chart = page.getByTestId('trial-comparison')
+  const options = chart.getByRole('button')
+  await expect(options).toHaveCount(2)
+  await capture(page, 'period-restored')
+  const even = chart.getByRole('button', { name: /สม่ำเสมอ.*450/ })
+  const grouped = chart.getByRole('button', { name: /เป็นกลุ่ม.*450/ })
+  await activate(even)
+  await expect(even).toHaveAttribute('aria-pressed', 'true')
+  await expect(m(page, 'arrivals')).toHaveText('300')
+  await activate(grouped)
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true')
+  await expect(m(page, 'peakM')).toHaveText('486')
+  const p = await backup(page)
+  expect(p.scenarios[0]).toMatchObject({
+    id,
+    start: '07:00',
+    des: { duration: 1800, arrival: { kind: 'platoon', cycle: 60, spacing: 2, group: 10 } },
+    guide: { parts: [[1800, 300]], unsure: true, mode: 'group', unit: 'hourly' },
+  })
+  await activate(page.getByTestId('edit-guided'))
+  const steps = page.locator('.guided-entry .steps button')
+  await expect(steps).toHaveCount(5)
+  await capture(page, 'period-review')
+  await activate(steps.first())
+  await expect(page.getByLabel('เวลาสิ้นสุด')).toHaveValue('07:30')
+  await activate(steps.last())
+  await next(page)
+  await expect(m(page, 'peakM')).toHaveText('486')
+  expect((await backup(page)).scenarios).toEqual(p.scenarios)
 })
 
 test('Edited trial labels, JSON, and report identify the same service rate', async ({ page }) => {
@@ -209,6 +331,15 @@ test('Project manager maintains independent projects and scenarios through JSON 
     .getByTestId('import-json')
     .setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{}') })
   await expect(page.getByRole('alert')).toContainText('Current project retained')
+  await expect(page.getByRole('alert')).not.toContainText(/schemaVersion|invalid_type|expected/i)
+  await expect(page.getByTestId('import-json')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId('import-json')).toHaveValue('')
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
+  const details = page.getByRole('dialog').locator('details')
+  await expect(details.locator('code')).toBeHidden()
+  await capture(page, 'invalid-json')
+  await activate(details.locator('summary'))
+  await expect(details.locator('code')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(currentName(page)).toHaveText('PM peak')
   await projectDialog(page)

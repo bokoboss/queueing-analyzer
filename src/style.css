@@ -164,6 +164,37 @@ nav {
 .warn {
   color: var(--warning) !important;
 }
+.input-issue {
+  margin: 12px 0;
+}
+.input-issue > span {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.field .input:has([aria-invalid='true']) {
+  border-color: var(--warning);
+}
+.page-compare .stack,
+#compare-criteria,
+.workspace .setup,
+.q-settings,
+#quick-controls {
+  scroll-margin-top: 12px;
+}
+.page-compare .controls > .compare-hint {
+  grid-column: 1 / -1;
+  color: var(--text);
+}
+#compare-criteria {
+  margin: 0;
+}
+#compare-criteria:disabled :is(.field, .three) {
+  opacity: 0.65;
+}
+.page-compare .notice[role='status'] {
+  border: 1px solid #d1e0d4;
+  font-weight: 600;
+}
 .top {
   height: 76px;
   padding: 0 var(--gutter);
@@ -312,6 +343,10 @@ main {
 .subhead button {
   min-height: 24px;
   padding: 0;
+}
+.setup .subhead button {
+  min-width: 44px;
+  min-height: 44px;
 }
 .subhead svg {
   width: 17px;
@@ -634,21 +669,49 @@ tbody tr:hover {
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow: auto;
   margin-top: 15px;
   border-bottom: 1px solid var(--border);
 }
 .tabs button {
-  padding: 10px 12px;
+  flex: 1 0 auto;
+  min-width: 44px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
   color: var(--muted);
-  border-radius: 0;
-  white-space: nowrap;
+  font-weight: 570;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  border-radius: 6px 6px 0 0;
 }
-.tabs .active {
-  box-shadow: inset 0 -2px #b79355;
+.tabs button.active {
+  background: #e7efe8;
+  box-shadow: inset 0 -2px var(--gold);
   color: #155744;
-  font-weight: 670;
+}
+@media (max-width: 980px) {
+  .tabs {
+    border-bottom: 0;
+  }
+  .tabs button {
+    background: #f4f4ee;
+    border-radius: 7px;
+    font-size: 14px;
+    padding-inline: 8px;
+  }
+  .ledger .tabs button {
+    min-width: clamp(44px, 21%, 6rem);
+  }
+  .dialog-body .tabs button:nth-child(-n + 2) {
+    max-width: calc(50% - 3px);
+  }
+  .tabs button.active {
+    background: var(--green);
+    box-shadow: none;
+    color: white;
+  }
 }
 .pagination {
   justify-content: center;
@@ -1234,7 +1297,7 @@ footer {
     min-height: 41px;
   }
   .toolbar .mobile-toggle {
-    min-height: 35px;
+    min-height: 44px;
     padding: 4px 8px;
     font-size: 13px;
     gap: 6px;

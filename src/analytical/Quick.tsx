@@ -32,11 +32,13 @@ import {
 import './quick.css'
 import { modelLabels, serviceInput, serviceRate } from './guide'
 import { GuideDialog } from './guideDialog'
+import { startWorker } from '../workerClient'
 import './guide.css'
 
 use([BarChart, GridComponent, TooltipComponent, SVGRenderer])
 
 interface QuickProps {
+  editOnOpen?: boolean
   onSimulation?: () => void
   busy?: boolean
   input: QuickInput
@@ -49,11 +51,11 @@ interface QuickProps {
 
 const examples = [{ id: 'A01', th: 'A01 · M/M/1', en: 'A01 · M/M/1', input: exampleQuick() }, ...presets]
 
-function Controls({ input: x, onChange, run, en, busy, onSimulation, result }: QuickProps) {
+function Controls({ input: x, onChange, run, en, busy, onSimulation, result, editOnOpen }: QuickProps) {
   const t = translate(en)
   const [asRate, setRate] = useState(x.enteredRate !== undefined)
   const [choosing, showGuide] = useState(false)
-  const [expanded, setExpanded] = useState(x.lambda === 0)
+  const [expanded, setExpanded] = useState(editOnOpen || x.lambda === 0)
   const names = modelLabels(t)
   const multi = x.model.includes('/c')
   const loss = x.model.endsWith('/K')
@@ -76,6 +78,7 @@ function Controls({ input: x, onChange, run, en, busy, onSimulation, result }: Q
         min={0}
         type="number"
         value={value === -1 || !Number.isFinite(value) ? '' : value}
+        error={errors.includes(key) ? errorLabel[key] : undefined}
         set={(v) => {
           const n = v === '' || !Number.isFinite(+v) ? -1 : +v
           if (key !== 'service') set({ [key]: n })
@@ -246,9 +249,6 @@ function Controls({ input: x, onChange, run, en, busy, onSimulation, result }: Q
             )}
           </p>
         )}
-        {errors.length > 0 && (
-          <Warning>{[...new Set(errors)].map((k) => errorLabel[k] ?? k).join(' · ')}</Warning>
-        )}
         <button
           type="button"
           className="primary full q-calculate"
@@ -262,6 +262,7 @@ function Controls({ input: x, onChange, run, en, busy, onSimulation, result }: Q
         <Field
           name={t('ที่มาข้อมูลสมการ', 'Analytical input source')}
           value={x.origin}
+          error={errors.includes('origin') ? errorLabel.origin : undefined}
           set={(origin) => set({ origin })}
         />
         <div className="q-examples">
@@ -494,28 +495,40 @@ function Sensitivity({
   const deferred = input.model.endsWith('/K') && input.K > 2048
   const [computed, setComputed] = useState<SensitivityPoint[][]>()
   const [failed, setFailed] = useState(false)
+  const [attempt, retry] = useState(0)
   const rows = useMemo(() => (deferred ? computed : sensitivity(input)), [input, computed, deferred])
   useEffect(() => {
     if (!deferred) return
-    const worker = new Worker(new URL('./sensitivity.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (e) => {
-      setComputed(e.data)
-      worker.terminate()
-    }
-    worker.onerror = () => {
-      setFailed(true)
-      worker.terminate()
-    }
-    worker.postMessage(input)
-    return () => worker.terminate()
-  }, [deferred, input])
+    return startWorker<SensitivityPoint[][]>(
+      () => new Worker(new URL('./sensitivity.worker.ts', import.meta.url), { type: 'module' }),
+      input,
+      (points, worker) => {
+        setComputed(points)
+        worker.terminate()
+      },
+      () => setFailed(true),
+    )
+  }, [deferred, input, attempt])
   const [selected, select] = useState<SensitivityPoint>()
+  const selection = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (selected) selection.current?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
   const point = useMemo(() => (selected ? analyze(selected.input, 'sensitivity-preview') : null), [selected])
   const entry = point?.trace.find((s) => s.metricId === (point.stable ? metric : 'Wq'))
   if (failed)
     return (
       <Warning>
-        {t('คำนวณตารางความไวไม่สำเร็จ โปรดลองอีกครั้ง', 'Sensitivity calculation failed. Run again.')}
+        {t('คำนวณตารางความไวไม่สำเร็จ', 'Sensitivity calculation failed.')}
+        <button
+          className="outline"
+          onClick={() => {
+            setFailed(false)
+            retry(attempt + 1)
+          }}
+        >
+          {t('ลองอีกครั้ง', 'Try again')}
+        </button>
       </Warning>
     )
   if (!rows)
@@ -624,16 +637,19 @@ function Sensitivity({
       </div>
       {selected && entry && (
         <div aria-live="polite" className="q-point">
-          <div className="spread q-wrap">
+          <div className="spread q-wrap" ref={selection}>
             <b>
               {selected.input.model} · c={selected.input.c} · λ={display(selected.input.lambda)} {input.unit}
               /h
             </b>
             <button
               className="q-link"
-              onClick={() =>
+              onClick={() => {
                 onChange({ ...selected.input, origin: 'Sensitivity · ' + input.origin.slice(0, 270) })
-              }
+                requestAnimationFrame(() =>
+                  document.getElementById('quick-controls')?.scrollIntoView({ block: 'start' }),
+                )
+              }}
             >
               {t('ใช้ค่าชุดนี้', 'Use these inputs')}
               <ChevronRight size={15} />
@@ -854,12 +870,10 @@ export function Quick(props: QuickProps) {
   const resultPane = useRef<HTMLDivElement>(null)
   const showResult = useRef(false)
   useEffect(() => {
-    if (props.busy || !showResult.current) return
+    if (props.busy || !showResult.current || !props.result) return
     showResult.current = false
-    if (props.result) {
-      resultPane.current?.focus({ preventScroll: true })
-      resultPane.current?.scrollIntoView({ block: 'start' })
-    }
+    resultPane.current?.focus({ preventScroll: true })
+    resultPane.current?.scrollIntoView({ block: 'start' })
   }, [props.busy, props.result])
   return (
     <>

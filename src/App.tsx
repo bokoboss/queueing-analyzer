@@ -17,6 +17,7 @@ import {
   Pencil,
   ListChecks,
   FlaskConical,
+  SlidersHorizontal,
 } from 'lucide-react'
 import {
   noCriterion,
@@ -42,9 +43,10 @@ import { Replay } from './Replay'
 import type { TraceStep } from './trace'
 import { Quick } from './analytical/Quick'
 import { Compare } from './Compare'
-import { Details, Exports, ReportView } from './ReportView'
+import { Details, Exports, ReportOptionsButton, ReportView } from './ReportView'
 import type { Format, ReportContext } from './report'
 import type { Job } from './worker'
+import { startJob } from './workerClient'
 import type { Grid } from './design'
 import { Wizard, type WizardProgress } from './guided/Wizard'
 import { fresh, sample, type Draft } from './guided/model'
@@ -74,7 +76,9 @@ export function App() {
     [mobile, toggle] = useState(false)
   const [format, fmt] = useState<Format>('pdf'),
     [report, configure] = useState<Partial<ReportContext>>({ summary: true })
-  const current = useRef<Worker | null>(null)
+  const current = useRef<(() => void) | null>(null)
+  const [retryJob, setRetryJob] = useState<Job>()
+  const failure = useRef<HTMLDivElement>(null)
   const lastValid = useRef<Scenario | undefined>(undefined)
   const s = p?.scenarios.find((x) => x.id === p.activeId)
   const [entry, enter] = useState<Entry>()
@@ -88,37 +92,37 @@ export function App() {
   const shown = preview?.scenario ?? s
   const output = preview?.run ?? run
   const simple = view === 'des' && !!draft && !manual
+  useEffect(() => {
+    if (retryJob || error) failure.current?.scrollIntoView({ block: 'nearest' })
+  }, [retryJob, error])
   function cancel() {
-    const old = current.current
+    current.current?.()
     current.current = null
-    old?.terminate()
+    setRetryJob(undefined)
     progress('')
   }
   function start(job: Job) {
     cancel()
     fail('')
     note('')
-    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
-    current.current = w
     progress('…')
-    w.onmessage = ({ data }) => {
-      if (w !== current.current) return
-      if (data.progress) {
-        progress(data.progress.join(' / '))
-        return
-      }
-      cancel()
-      if (data.error) fail(data.error)
-      else if (data.run) result(data.run)
-      else if (data.rows) compare(data.rows)
-    }
-    w.onerror = (e) => {
-      if (w === current.current) {
+    current.current = startJob(
+      job,
+      (data) => {
+        if (data.progress) {
+          progress(data.progress.join(' / '))
+          return
+        }
         cancel()
-        fail(e.message || 'Worker error')
-      }
-    }
-    w.postMessage(job)
+        if (data.error) fail(data.error)
+        else if (data.run) result(data.run)
+        else if (data.rows) compare(data.rows)
+      },
+      () => {
+        cancel()
+        setRetryJob(job)
+      },
+    )
   }
   function compute(a: Scenario, replication = 1) {
     const check = scenarioSchema.safeParse(a)
@@ -176,7 +180,7 @@ export function App() {
       })
     return () => {
       live = false
-      current.current?.terminate()
+      current.current?.()
     }
   }, [])
   useEffect(() => {
@@ -356,7 +360,7 @@ export function App() {
   const project = p
   const full = isFull(project)
   const valid = projectSchema.safeParse(project).success,
-    issue = s ? validation(s, en) : ''
+    issue = s && !valid && view !== 'quick' ? validation(s, en) : ''
   function update(a: Scenario, b = project) {
     clear()
     if (
@@ -369,6 +373,7 @@ export function App() {
     }
     if (lastValid.current && scenarioSchema.safeParse(a).success) a = refreshTrial(lastValid.current, a)
     setProject(snapshot(b, a))
+    return a
   }
   function add(a: Scenario) {
     if (full) {
@@ -424,6 +429,8 @@ export function App() {
   }
   function navigate(v: View) {
     if (!s || !valid || busy) return
+    setRetryJob(undefined)
+    fail('')
     if (v === 'compare' || v === 'quick') experiment.reset()
     if (v === 'des' || v === 'quick') {
       if (s.mode !== v) {
@@ -440,6 +447,31 @@ export function App() {
     else if (v === 'report' && !run) compute(s)
     tab(v)
     toggle(false)
+    window.scrollTo(0, 0)
+  }
+  function editBase() {
+    if (!s || busy) return
+    if (s.mode === 'des' && draft && !manual) {
+      begin('edit')
+      return
+    }
+    navigate(s.mode)
+    toggle(true)
+    requestAnimationFrame(() => {
+      const panel = document.querySelector('.workspace .setup, .workspace .q-settings')
+      panel?.querySelector<HTMLElement>('select')?.focus({ preventScroll: true })
+      panel?.scrollIntoView({ block: 'start' })
+    })
+  }
+  function findIssue() {
+    toggle(true)
+    requestAnimationFrame(() => {
+      const panel = document.querySelector('.workspace .setup, .workspace .q-settings')
+      const target = panel?.querySelector<HTMLElement>('[aria-invalid="true"], input:invalid')
+      target?.focus({ preventScroll: true })
+      const field = target?.closest('.field, .service-input') ?? panel
+      field?.scrollIntoView({ block: target ? 'center' : 'start' })
+    })
   }
   const nav = {
     des: [<Activity />, t('จำลองแถวคอย', 'Simulation')],
@@ -541,6 +573,21 @@ export function App() {
           </div>
         )}
         {storageWarning}
+        {s && !valid && (
+          <div className="notice warn spread wrap input-issue" role="status">
+            <span>
+              {view === 'quick'
+                ? t(
+                    'แก้ช่องที่แจ้งเตือนก่อนคำนวณหรือเปลี่ยนเมนู',
+                    'Correct the highlighted fields before calculating or switching menus.',
+                  )
+                : issue || t('กรุณาตรวจชื่อโครงการและทางเลือก', 'Check project and scenario names.')}
+            </span>
+            <button className="outline" onClick={findIssue}>
+              {t('ไปที่ช่องที่ต้องแก้', 'Go to input')}
+            </button>
+          </div>
+        )}
         {!s ? (
           <section className="blank panel">
             <h1>{p.name}</h1>
@@ -667,20 +714,37 @@ export function App() {
                     {t('ยกเลิก', 'Cancel')} {busy}
                   </button>
                 ) : view === 'report' && context ? (
-                  <button
-                    className="primary"
-                    data-testid="open-export"
-                    disabled={!valid || report.sections?.length === 0}
-                    onClick={() => popup('export')}
-                  >
-                    <Download />
-                    {t('ส่งออกรายงาน', 'Export report')}
-                  </button>
+                  <>
+                    <ReportOptionsButton ctx={context} />
+                    <button
+                      className="primary"
+                      data-testid="open-export"
+                      disabled={!valid || report.sections?.length === 0}
+                      onClick={() => popup('export')}
+                    >
+                      <Download />
+                      {t('ส่งออกรายงาน', 'Export report')}
+                    </button>
+                  </>
                 ) : view === 'compare' ? (
-                  <button className="primary" disabled={!valid || full} onClick={() => add(s)}>
-                    <Plus />
-                    {t('เพิ่มทางเลือก', 'Add alternative')}
-                  </button>
+                  <>
+                    <button
+                      className="outline mobile-toggle"
+                      aria-controls="compare-criteria"
+                      onClick={() => {
+                        const panel = document.getElementById('compare-criteria')
+                        panel?.focus({ preventScroll: true })
+                        panel?.scrollIntoView({ block: 'start' })
+                      }}
+                    >
+                      <SlidersHorizontal />
+                      {t('เงื่อนไขการออกแบบ', 'Design criteria')}
+                    </button>
+                    <button className="primary" disabled={!valid || full} onClick={() => add(s)}>
+                      <Plus />
+                      {t('เพิ่มทางเลือก', 'Add alternative')}
+                    </button>
+                  </>
                 ) : simple && run?.des ? (
                   <button
                     className="primary"
@@ -755,13 +819,22 @@ export function App() {
                 </button>
               </div>
             )}
-            {/* Theory already shows a localized message with the invalid field and its units. */}
-            {(error || (!valid && (view !== 'quick' || !issue))) && (
-              <Warning>
-                {issue ||
-                  error ||
-                  t('ข้อมูลไม่ครบ กรุณาตรวจชื่อโครงการและทางเลือก', 'Check project name and scenario inputs.')}
-              </Warning>
+            {(retryJob || error) && (
+              <div className="notice warn spread wrap input-issue" ref={failure} role="alert">
+                <span>
+                  {retryJob
+                    ? t(
+                        'เปิดส่วนคำนวณไม่สำเร็จ ข้อมูลที่กรอกยังอยู่ ลองตรวจการเชื่อมต่อแล้วกดอีกครั้ง',
+                        'Could not start the calculation. Your inputs are intact. Check your connection and try again.',
+                      )
+                    : error}
+                </span>
+                {retryJob && (
+                  <button className="outline" onClick={() => start(retryJob)}>
+                    {t('ลองอีกครั้ง', 'Try again')}
+                  </button>
+                )}
+              </div>
             )}
             <div
               className={
@@ -840,6 +913,7 @@ export function App() {
               {view === 'quick' && (
                 <Quick
                   en={en}
+                  editOnOpen={mobile}
                   busy={!!busy}
                   onSimulation={() => navigate('des')}
                   input={s.quick}
@@ -863,7 +937,11 @@ export function App() {
                   busy={!!busy}
                   add={add}
                   inspect={(row) => inspect('delta', row)}
-                  edit={() => navigate(s.mode)}
+                  edit={editBase}
+                  onDraftChange={() => {
+                    setRetryJob(undefined)
+                    fail('')
+                  }}
                 />
               )}
               {view === 'report' &&
@@ -902,9 +980,10 @@ export function App() {
           en={en}
           close={close}
           apply={(q, a) => {
-            update(a, q)
+            const next = update(a, q)
             close()
             tab(a.mode)
+            if (next.mode === 'des' && next.guide && guidedDraft(next)) compute(next)
           }}
         />
       )}

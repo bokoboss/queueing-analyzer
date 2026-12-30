@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { seconds, tick } from './des/clock'
-import { Calculator, Clipboard, Download, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Calculator, Clipboard, Download, SlidersHorizontal } from 'lucide-react'
 import katex from 'katex'
 import {
   preview,
@@ -18,6 +18,7 @@ import { scenarioLabel } from './scenarioLabel'
 import { translate, Option, Select, Dialog, Warning, Table, Pages } from './ui'
 import { display, type TraceStep } from './trace'
 import type { ComparisonRow } from './domain'
+import './report-view.css'
 
 export const formats: Record<Format, string> = {
   pdf: 'PDF · A4',
@@ -31,6 +32,51 @@ export const formats: Record<Format, string> = {
   zip: 'ZIP · All files',
   ai: 'AI · Markdown',
 }
+
+function reportSections(ctx: ReportContext) {
+  const titles = sectionTitles(ctx.en)
+  const available = ctx.summary ? summarySections : titles.map((_, i) => i + 1)
+  const selected = available.filter((n) => !ctx.sections || ctx.sections.includes(n))
+  return { titles, available, selected, count: selected.length + ' / ' + available.length }
+}
+
+function focusReportTarget(id: string) {
+  const target = document.getElementById(id)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
+
+export function ReportOptionsButton({ ctx }: { ctx: ReportContext }) {
+  const t = translate(!!ctx.en)
+  const { count } = reportSections(ctx)
+  return (
+    <button
+      className="outline report-shortcut"
+      data-testid="report-options"
+      aria-controls="report-options"
+      onClick={() => {
+        const controls = document.querySelector<HTMLDetailsElement>('#report-controls')
+        if (controls) controls.open = true
+        focusReportTarget('report-options')
+      }}
+    >
+      <SlidersHorizontal />
+      {t('ตัวเลือกรายงาน', 'Report options')}
+      <span>{count}</span>
+    </button>
+  )
+}
+
+// The cover, equations and results follow the trace filter. Spillback and statistics retain their own data.
+function calculationFor(ctx: ReportContext, chapter: number) {
+  const defaults: Record<number, string | undefined> = ctx.run.des
+    ? { 1: 'peakM', 9: 'arrivals', 14: 'meanWait', 15: 'exceed', 16: 'timeX.p95' }
+    : { 1: 'Wq', 9: 'rho', 14: 'Lq', 16: 'Q95' }
+  const id =
+    chapter === 1 || chapter === 9 || chapter === 14 ? (ctx.metric ?? defaults[chapter]) : defaults[chapter]
+  return id && ctx.run.trace.find((step) => step.stepId === id)
+}
+
 export function ReportView({
   ctx,
   config,
@@ -46,8 +92,8 @@ export function ReportView({
 }) {
   const t = translate(!!ctx.en),
     s = ctx.project.scenarios.find((a) => a.id === ctx.run.scenarioId)!
-  const titles = sectionTitles(ctx.en),
-    selection = ctx.sections ?? (ctx.summary ? summarySections : titles.map((_, i) => i + 1))
+  const { titles, selected, available, count } = reportSections(ctx)
+  const [expanded, expand] = useState(() => window.matchMedia('(min-width: 981px)').matches)
   const parts = useMemo(() => preview(ctx), [ctx])
   const img = useMemo(() => chartSvg(ctx), [ctx])
   const summary = ctx.summary
@@ -60,7 +106,12 @@ export function ReportView({
   ]
   return (
     <>
-      <aside className="panel controls report-options">
+      <aside
+        id="report-options"
+        tabIndex={-1}
+        className="panel controls report-options"
+        aria-label={t('ตัวเลือกรายงาน', 'Report options')}
+      >
         <div className="spread subhead">
           <h2>{t('ตัวเลือกรายงาน', 'Report options')}</h2>
           <SlidersHorizontal />
@@ -74,125 +125,149 @@ export function ReportView({
           }}
           set={(v) => apply({ summary: v === 'summary', sections: undefined, metric: undefined })}
         />
-        <Select
-          name={t('รูปแบบเอกสาร', 'File type')}
-          value={config}
-          set={(v) => apply({}, v)}
-          items={formats}
-        />
-        <Select
-          name={t('วิธีคำนวณ', 'Trace scope')}
-          value={ctx.metric ?? ''}
-          set={(x) => apply({ metric: x || undefined })}
-          items={Object.fromEntries([
-            ['', t('ผลทั้งหมด', 'All results')],
-            ...ctx.run.trace.map((x) => [x.stepId, ctx.en ? x.en : x.th]),
-          ])}
-        />
-        <h3>{t('ส่วนที่รวมในรายงาน', 'Included sections')}</h3>
-        <div className="sections">
-          {titles.map((title, i) =>
-            summary && !summarySections.includes(i + 1) ? null : (
+        <details id="report-controls" open={expanded} onToggle={(event) => expand(event.currentTarget.open)}>
+          <summary>{t('รูปแบบ วิธีคำนวณ และหัวข้อ', 'File type, calculations and sections')}</summary>
+          <Select
+            name={t('รูปแบบเอกสาร', 'File type')}
+            value={config}
+            set={(v) => apply({}, v)}
+            items={formats}
+          />
+          <Select
+            name={t('วิธีคำนวณ', 'Trace scope')}
+            value={ctx.metric ?? ''}
+            set={(x) => apply({ metric: x || undefined })}
+            items={Object.fromEntries([
+              ['', t('ผลทั้งหมด', 'All results')],
+              ...ctx.run.trace.map((x) => [x.stepId, ctx.en ? x.en : x.th]),
+            ])}
+          />
+          <h3>
+            {t('ส่วนที่รวมในรายงาน', 'Included sections')}
+            <span aria-live="polite" aria-atomic="true">
+              {count}
+            </span>
+          </h3>
+          <div className="report-bulk">
+            <button className="outline" onClick={() => apply({ sections: undefined })}>
+              {t('เลือกทั้งหมด', 'Select all')}
+            </button>
+            <button className="outline" disabled={!selected.length} onClick={() => apply({ sections: [] })}>
+              {t('ล้างการเลือก', 'Clear all')}
+            </button>
+          </div>
+          {!parts.length && <Warning>{t('เลือกอย่างน้อยหนึ่งส่วน', 'Select at least one section.')}</Warning>}
+          <div className="sections">
+            {available.map((n) => (
               <Option
-                key={i}
-                checked={selection.includes(i + 1)}
-                label={String(i + 1).padStart(2, '0') + ' ' + title}
-                set={(on) =>
-                  apply({ sections: on ? [...selection, i + 1] : selection.filter((x) => x !== i + 1) })
-                }
+                key={n}
+                checked={selected.includes(n)}
+                label={String(n).padStart(2, '0') + ' ' + titles[n - 1]}
+                set={(on) => apply({ sections: on ? [...selected, n] : selected.filter((x) => x !== n) })}
               />
-            ),
-          )}
-        </div>
-        <button className="outline full" onClick={() => apply({ sections: undefined })}>
-          {t('เลือกทั้งหมด', 'Select all')}
-        </button>
-        <button className="primary full" disabled={!parts.length} onClick={exporting}>
-          <Download />
-          {t('ส่งออกรายงาน', 'Export report')}
-        </button>
-        <small>
-          {t(
-            'ตารางตัวอย่างแสดงได้ถึง 10 แถว ข้อมูลดิบครบใน ZIP',
-            'Preview tables show up to 10 rows. ZIP contains full raw data.',
-          )}
-        </small>
+            ))}
+          </div>
+          <button
+            className="outline full report-preview-link"
+            disabled={!parts.length}
+            onClick={() => focusReportTarget('report-preview')}
+          >
+            {t('ดูตัวอย่างที่เลือก', 'View selected sections')} · {count}
+          </button>
+          <button className="primary full" disabled={!parts.length} onClick={exporting}>
+            <Download />
+            {t('ส่งออกรายงาน', 'Export report')}
+          </button>
+          <small>
+            {t(
+              'ตารางตัวอย่างแสดงได้ถึง 10 แถว ข้อมูลดิบครบใน ZIP',
+              'Preview tables show up to 10 rows. ZIP contains full raw data.',
+            )}
+          </small>
+        </details>
       </aside>
       <div className="stack">
-        {!parts.length && <Warning>{t('เลือกอย่างน้อยหนึ่งส่วน', 'Select at least one section.')}</Warning>}
-        {parts.map((p) => (
-          <article className="sheet panel" key={p.number}>
-            <div className="spread">
-              <small>
-                SITE ACCESS　/　{scenarioLabel(s, ctx.en)}　·　{String(p.number).padStart(2, '0')}
-              </small>
-              <span className="warn">{t('ร่างเพื่อทบทวน', 'Draft for review')}</span>
-            </div>
-            <h2>{p.title}</h2>
-            {p.paragraphs.slice(0, p.number === 1 ? 2 : undefined).map((a, i) => (
-              <p key={i}>{a}</p>
-            ))}
-            {p.tables.map((a, i) => (
-              <div key={i}>
-                {a.name && <h4>{a.name}</h4>}
-                {(p.number === 1 || (p.number === 14 && summary)) &&
-                a.rows.length === 1 &&
-                a.headers.length === 5 ? (
-                  <dl className="report-highlights">
-                    {a.headers.map((name, index) => {
-                      const value = a.rows[0][index]
-                      return (
-                        <div key={name}>
-                          <dt>{ctx.run.quick ? quickLabels[index] : name}</dt>
-                          <dd>{typeof value === 'number' ? display(value) : (value ?? '—')}</dd>
-                        </div>
-                      )
-                    })}
-                  </dl>
-                ) : (
-                  <Table
-                    head={a.headers}
-                    rows={
-                      p.number === 9
-                        ? a.rows.map(([id, eq]) => [
-                            id,
-                            <span
-                              dangerouslySetInnerHTML={{
-                                __html: katex.renderToString(String(eq), {
-                                  trust: false,
-                                  strict: 'ignore',
-                                  throwOnError: false,
-                                }),
-                              }}
-                            />,
-                          ])
-                        : a.rows
-                    }
-                  />
-                )}
+        {!parts.length && !expanded && (
+          <Warning>{t('เลือกอย่างน้อยหนึ่งส่วน', 'Select at least one section.')}</Warning>
+        )}
+        {parts.map((p, index) => {
+          const calculation = calculationFor(ctx, p.number)
+          return (
+            <article className="sheet panel" data-section={p.number} key={p.number}>
+              <div className="spread">
+                <small>
+                  SITE ACCESS　/　{scenarioLabel(s, ctx.en)}　·　{String(p.number).padStart(2, '0')}
+                </small>
+                <span className="warn">{t('ร่างเพื่อทบทวน', 'Draft for review')}</span>
               </div>
-            ))}
-            {p.number === (parts.some((a) => a.number === 1) ? 1 : 14) && (
-              <img
-                alt={t('กราฟผลการคำนวณ', 'Results chart')}
-                src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(img)}
-              />
-            )}
-            {p.number === 1 && p.paragraphs.slice(2).map((a, i) => <p key={i}>{a}</p>)}
-            {[1, 9, 14, 15, 16].includes(p.number) && (
-              <button onClick={() => inspect(ctx.metric ?? (ctx.run.des ? 'peakM' : 'Wq'))}>
-                <Calculator />
-                {t('วิธีคำนวณ', 'Calculation details')}
-              </button>
-            )}
-            <div className="sheet-foot spread">
-              <small>
-                {ctx.project.name}　/　{s.gateId}　/　{s.start}
-              </small>
-              <small>{ctx.run.runId}</small>
-            </div>
-          </article>
-        ))}
+              <h2 id={index === 0 ? 'report-preview' : undefined} tabIndex={-1}>
+                {p.title}
+              </h2>
+              {p.paragraphs.slice(0, p.number === 1 ? 2 : undefined).map((a, i) => (
+                <p key={i}>{a}</p>
+              ))}
+              {p.tables.map((a, i) => (
+                <div key={i}>
+                  {a.name && <h4>{a.name}</h4>}
+                  {(p.number === 1 || (p.number === 14 && summary)) &&
+                  a.rows.length === 1 &&
+                  a.headers.length === 5 ? (
+                    <dl className="report-highlights">
+                      {a.headers.map((name, index) => {
+                        const value = a.rows[0][index]
+                        return (
+                          <div key={name}>
+                            <dt>{ctx.run.quick ? quickLabels[index] : name}</dt>
+                            <dd>{typeof value === 'number' ? display(value) : (value ?? '—')}</dd>
+                          </div>
+                        )
+                      })}
+                    </dl>
+                  ) : (
+                    <Table
+                      head={a.headers}
+                      rows={
+                        p.number === 9
+                          ? a.rows.map(([id, eq]) => [
+                              id,
+                              <span
+                                dangerouslySetInnerHTML={{
+                                  __html: katex.renderToString(String(eq), {
+                                    trust: false,
+                                    strict: 'ignore',
+                                    throwOnError: false,
+                                  }),
+                                }}
+                              />,
+                            ])
+                          : a.rows
+                      }
+                    />
+                  )}
+                </div>
+              ))}
+              {p.number === (parts.some((a) => a.number === 1) ? 1 : 14) && (
+                <img
+                  alt={t('กราฟผลการคำนวณ', 'Results chart')}
+                  src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(img)}
+                />
+              )}
+              {p.number === 1 && p.paragraphs.slice(2).map((a, i) => <p key={i}>{a}</p>)}
+              {calculation && (
+                <button className="outline report-calculation" onClick={() => inspect(calculation.stepId)}>
+                  <Calculator />
+                  {t('วิธีคำนวณ', 'Calculation details')} · {ctx.en ? calculation.en : calculation.th}
+                </button>
+              )}
+              <div className="sheet-foot spread">
+                <small>
+                  {ctx.project.name}　/　{s.gateId}　/　{s.start}
+                </small>
+                <small>{ctx.run.runId}</small>
+              </div>
+            </article>
+          )
+        })}
       </div>
     </>
   )
@@ -205,6 +280,13 @@ export function Exports({ ctx, format, close }: { ctx: ReportContext; format: Fo
     [done, status] = useState('')
   const t = translate(!!ctx.en),
     payload = useMemo(() => (ai ? aiText({ ...ctx, redact }) : ''), [ai, redact, ctx])
+  function switchPanel(next: boolean) {
+    fail('')
+    status('')
+    mask(true)
+    show(next)
+    requestAnimationFrame(() => document.getElementById(next ? 'report-formats-back' : 'report-ai')?.focus())
+  }
   async function act(f: Format | 'copy') {
     set(f)
     fail('')
@@ -216,7 +298,7 @@ export function Exports({ ctx, format, close }: { ctx: ReportContext; format: Fo
     } catch (e) {
       fail(
         f === 'copy'
-          ? t('คัดลอกไม่ได้ บันทึกเป็น Markdown ได้ด้านล่าง', 'Clipboard blocked. Save Markdown below.')
+          ? t('คัดลอกไม่ได้ กด Markdown เพื่อบันทึกแทนได้', 'Clipboard blocked. Choose Markdown to save a file.')
           : String(e),
       )
     } finally {
@@ -225,64 +307,82 @@ export function Exports({ ctx, format, close }: { ctx: ReportContext; format: Fo
   }
   return (
     <Dialog
-      title={t('ส่งออกรายงาน', 'Export report')}
+      title={ai ? t('ตรวจข้อความสำหรับ AI', 'AI text for a Thai report') : t('ส่งออกรายงาน', 'Export report')}
       close={() => {
         if (!busy) close()
       }}
       wide
     >
-      <div className="spread wrap">
-        <h3>
-          {ctx.summary ? t('สรุปผล TIA', 'TIA summary') : t('รายงานการคำนวณฉบับเต็ม', 'Detailed calculations')}
-        </h3>
-        <small>{ctx.run.runId}</small>
-      </div>
-      <p>
-        {t(
-          'PDF, Word และ Markdown ใช้ส่วนที่เลือก ไฟล์ข้อมูลและ ZIP มีข้อมูลโครงการและผลดิบ โปรดตรวจข้อมูลส่วนบุคคลก่อนแชร์',
-          'PDF, Word and Markdown use the selected sections. Data files and ZIP include project and raw records. Review before sharing.',
+      <div className="report-export">
+        {ai ? (
+          <>
+            <button id="report-formats-back" onClick={() => switchPanel(false)} disabled={!!busy}>
+              <ArrowLeft />
+              {t('กลับไปเลือกรูปแบบ', 'Back to formats')}
+            </button>
+            <Option
+              label={t('ปกปิดชื่อ ตำแหน่ง และแหล่งข้อมูลส่วนบุคคล', 'Remove names, locations and identifying sources')}
+              checked={redact}
+              set={(checked) => {
+                mask(checked)
+                fail('')
+                status('')
+              }}
+            />
+            <p>
+              {t(
+                'ตรวจข้อความก่อนคัดลอก ข้อมูลตัวเลขอาจระบุโครงการได้ ไม่มีการส่งออกอัตโนมัติ',
+                'Review before copying. Numeric data may be identifying. Nothing is sent automatically.',
+              )}
+            </p>
+            <div className="report-ai-actions">
+              <button className="outline" disabled={!!busy} onClick={() => act('ai')}>
+                <Download /> Markdown
+              </button>
+              <button className="primary" disabled={!!busy} onClick={() => act('copy')}>
+                <Clipboard /> {t('คัดลอก', 'Copy')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="spread wrap">
+              <h3>
+                {ctx.summary
+                  ? t('สรุปผล TIA', 'TIA summary')
+                  : t('รายงานการคำนวณฉบับเต็ม', 'Detailed calculations')}
+                {' · '}
+                {reportSections(ctx).count}
+              </h3>
+              <small>{ctx.run.runId}</small>
+            </div>
+            <p>
+              {t(
+                'PDF, Word และ Markdown ใช้ส่วนที่เลือก ไฟล์ข้อมูลและ ZIP มีข้อมูลโครงการและผลดิบ โปรดตรวจข้อมูลส่วนบุคคลก่อนแชร์',
+                'PDF, Word and Markdown use the selected sections. Data files and ZIP include project and raw records. Review before sharing.',
+              )}
+            </p>
+            <div className="formgrid formats">
+              {(Object.keys(formats) as Format[]).map((f) => (
+                <button
+                  data-testid={'export-' + f}
+                  id={f === 'ai' ? 'report-ai' : undefined}
+                  key={f}
+                  className={f === format ? 'primary' : 'outline'}
+                  disabled={!!busy}
+                  onClick={() => (f === 'ai' ? switchPanel(true) : act(f))}
+                >
+                  {f === 'ai' ? <Clipboard /> : <Download />}
+                  {f === 'ai' ? t('คัดลอกสำหรับ AI', 'Copy for AI') : formats[f]}
+                </button>
+              ))}
+            </div>
+          </>
         )}
-      </p>
-      <div className="formgrid formats">
-        {(Object.keys(formats) as Format[]).map((f) => (
-          <button
-            data-testid={'export-' + f}
-            key={f}
-            className={f === format ? 'primary' : 'outline'}
-            disabled={!!busy}
-            onClick={() => (f === 'ai' ? show(!ai) : act(f))}
-          >
-            {f === 'ai' ? <Clipboard /> : <Download />}
-            {f === 'ai' ? t('คัดลอกสำหรับ AI', 'Copy for AI') : formats[f]}
-          </button>
-        ))}
+        {error && <Warning>{error}</Warning>}
+        <p role="status">{busy ? t('กำลังเตรียมไฟล์', 'Preparing') + ' · ' + busy : done}</p>
+        {ai && <textarea readOnly aria-label="AI preview" rows={10} value={payload} />}
       </div>
-      {ai && (
-        <>
-          <Option
-            label={t('ปกปิดชื่อ ตำแหน่ง และแหล่งข้อมูลส่วนบุคคล', 'Remove names, locations and identifying sources')}
-            checked={redact}
-            set={mask}
-          />
-          <p>
-            {t(
-              'ตรวจข้อความก่อนคัดลอก ข้อมูลตัวเลขอาจระบุโครงการได้ ไม่มีการส่งออกอัตโนมัติ',
-              'Review before copying. Numeric data may be identifying. Nothing is sent automatically.',
-            )}
-          </p>
-          <textarea readOnly aria-label="AI preview" rows={10} value={payload} />
-          <div className="actions">
-            <button className="outline" onClick={() => act('ai')}>
-              Markdown
-            </button>
-            <button className="primary" onClick={() => act('copy')}>
-              {t('คัดลอก', 'Copy')}
-            </button>
-          </div>
-        </>
-      )}
-      {error && <Warning>{error}</Warning>}
-      <p role="status">{busy ? t('กำลังเตรียมไฟล์', 'Preparing') + ' · ' + busy : done}</p>
     </Dialog>
   )
 }
@@ -422,7 +522,7 @@ export function Details({
         )}
       </p>
       {row ? (
-        <div className="actions">
+        <div className="actions trace-actions">
           <button
             className="outline"
             onClick={() => downloadComparison(ctx, row, id).catch((e) => set(String(e)))}
@@ -431,7 +531,7 @@ export function Details({
           </button>
         </div>
       ) : (
-        <div className="actions">
+        <div className="actions trace-actions">
           <button
             className="outline"
             onClick={() =>
@@ -442,7 +542,14 @@ export function Details({
           >
             <Download /> Markdown
           </button>
-          <button className="primary" onClick={() => open(id)}>
+          <button
+            className="primary"
+            onClick={() => {
+              open(id)
+              // Wait until the native dialog has restored its focus, including when reopening the same metric.
+              requestAnimationFrame(() => focusReportTarget('report-preview'))
+            }}
+          >
             {t('เปิดในรายงาน', 'View in report')}
           </button>
         </div>

@@ -1,0 +1,227 @@
+/* Keep the controls before the preview at the single-column breakpoint, too. */
+.workspace.page-report > .stack {
+  order: 0;
+}
+.report-options,
+#report-preview {
+  scroll-margin-block-start: 14px;
+}
+.report-options:focus-visible,
+#report-preview:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 4px;
+}
+.report-options h3,
+.report-shortcut {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.report-options h3 {
+  justify-content: space-between;
+}
+.report-options h3 span,
+.report-shortcut span {
+  white-space: nowrap;
+  font-size: 13px;
+  background: #e8f1e9;
+  border-radius: 6px;
+  padding: 3px 6px;
+  color: var(--green);
+  font-weight: 650;
+}
+.report-options details {
+  margin-block: 10px 0;
+}
+.report-options summary {
+  color: var(--green);
+}
+.report-options summary,
+.report-options select,
+.report-options .check,
+.report-export .check,
+#report-formats-back {
+  min-height: 44px;
+}
+.report-bulk,
+.report-ai-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.report-bulk button {
+  padding-inline: 5px;
+}
+.page-report .report-options .sections {
+  max-height: none;
+  overflow: visible;
+  margin-top: 8px;
+}
+.report-options .check {
+  border-bottom: 1px solid var(--line);
+}
+.report-options .check input,
+.report-export .check input {
+  flex-shrink: 0;
+}
+.report-preview-link {
+  display: none;
+}
+.report-calculation {
+  text-align: start;
+  color: var(--green);
+}
+
+/* A single scrolling surface keeps the selected result and its actions reachable. */
+dialog:has(.report-export, .trace-actions) {
+  overscroll-behavior: contain;
+  scroll-padding-block: 80px;
+}
+dialog:has(.report-export, .trace-actions) .dialog-head button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.trace-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: 8px;
+  background: var(--paper);
+}
+.report-export .spread {
+  gap: 4px 12px;
+}
+.report-export h3 {
+  margin: 0;
+}
+.report-export .formats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.report-export .formats button {
+  padding: 7px;
+  gap: 5px;
+}
+.report-export [role='status']:empty {
+  margin: 0;
+}
+#report-formats-back {
+  color: var(--green);
+  font-weight: 650;
+}
+.report-export textarea {
+  margin-top: 10px;
+  height: clamp(88px, 90dvh - 320px, 390px);
+  resize: none;
+}
+
+@media (max-width: 980px) {
+  .report-options .subhead {
+    display: none;
+  }
+  .report-options .field:first-child {
+    margin-top: 0;
+  }
+  .report-options {
+    padding-block: 12px 6px;
+  }
+  .report-options details[open] {
+    margin-bottom: 12px;
+  }
+  .report-options .field > select,
+  dialog:has(.trace-actions) .field > select,
+  .report-export textarea {
+    font-size: 16px;
+  }
+  .report-preview-link {
+    display: inline-flex;
+  }
+  .page-report .sheet .table-wrap {
+    max-height: none;
+  }
+}
+@media (min-width: 600px) and (max-width: 980px) {
+  .report-options .sections {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 18px;
+  }
+}
+@media (max-width: 760px) {
+  .toolbar:has(.report-shortcut) {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 6px;
+  }
+  .toolbar:has(.report-shortcut) > .row,
+  .toolbar:has(.report-shortcut) .period {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    order: 0;
+  }
+  .toolbar:has(.report-shortcut) select {
+    flex: 1;
+    max-width: none;
+  }
+  .toolbar:has(.report-shortcut) > button:not(.period) {
+    min-height: 44px;
+    height: 100%;
+    padding: 6px 4px;
+    font-size: 14px;
+    gap: 5px;
+  }
+}
+@media (max-width: 385px) {
+  .toolbar:has(.report-shortcut) > button:not(.period) svg {
+    display: none;
+  }
+  .toolbar .report-shortcut span {
+    padding: 2px 4px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 850px), (max-height: 550px) {
+  dialog:has(.report-export, .trace-actions) {
+    max-height: 94dvh;
+    scroll-padding-block: 60px;
+  }
+  dialog:has(.report-export, .trace-actions) .dialog-head {
+    padding: 4px 8px 4px 14px;
+  }
+  .dialog-body:has(.report-export) {
+    padding: 10px 12px;
+  }
+  .report-export h3 {
+    font-size: 15px;
+  }
+  .report-export p {
+    font-size: 14px;
+    line-height: 1.4;
+    margin: 8px 0;
+  }
+  .report-export .formats {
+    gap: 6px;
+  }
+  .report-export .formats button,
+  .report-ai-actions button,
+  .trace-actions button {
+    min-height: 44px;
+    padding: 4px;
+    font-size: 14px;
+    gap: 5px;
+    line-height: 1.25;
+  }
+  .report-export .formats button svg {
+    display: none;
+  }
+  .trace-actions {
+    gap: 6px;
+  }
+  .trace-actions button {
+    flex: 1;
+  }
+}
+@media (max-width: 599px) {
+  .report-export .formats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

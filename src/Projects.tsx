@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ZodError } from 'zod'
 import { Copy, Download, FolderOpen, Plus, RefreshCw, Save } from 'lucide-react'
 import {
   examples,
@@ -33,14 +34,21 @@ export function Projects({
   const legacy = getPreference('qa2.legacyBackup') ?? getPreference('queueingScenarios')
   const [all, set] = useState<Project[]>([]),
     t = translate(en),
-    [error, fail] = useState(''),
+    [error, fail] = useState<{ message: string; detail?: string }>(),
     [action, mode] = useState(initial),
     [name, edit] = useState(initial === 'duplicate' && s ? scenarioLabel(s, en) + ' (2)' : '')
+  const picker = useRef<HTMLDivElement>(null)
+  const historyError = t('อ่านรายการโครงการในเครื่องไม่ได้', 'Could not read projects on this device.')
   useEffect(() => {
     recent()
       .then((x) => set(x.all))
-      .catch((e) => fail(String(e)))
-  }, [])
+      .catch(() => fail({ message: historyError }))
+  }, [historyError])
+  useEffect(() => {
+    if (error) picker.current?.scrollIntoView({ block: 'center' })
+  }, [error])
+  const retained = p ? t(' โครงการเดิมยังอยู่', ' Current project retained.') : ''
+  const retry = t(' เลือกไฟล์สำรอง JSON ของ Queueing Analyzer', ' Choose a Queueing Analyzer JSON backup.')
   const available = !!p && projectSchema.safeParse(p).success
   const full = !!p && isFull(p)
   function load(v: unknown, imported = false) {
@@ -49,9 +57,11 @@ export function Projects({
       if (imported) pr.projectId = crypto.randomUUID()
       open(pr, false)
     } catch (e) {
-      fail(
-        t('เปิดไม่ได้ โครงการเดิมยังอยู่ · ', 'Cannot open. Current project retained. ') + String(e).slice(0, 500),
-      )
+      const issue = e instanceof ZodError ? e.issues[0] : undefined
+      fail({
+        message: t('เปิดโครงการนี้ไม่ได้', 'Cannot open this project.') + retained + retry,
+        detail: issue && [issue.path.join('.'), issue.code].filter(Boolean).join(' · '),
+      })
     }
   }
   function submit() {
@@ -94,7 +104,6 @@ export function Projects({
           'Valid inputs autosave in this browser. Back up JSON before clearing site data.',
         )}
       </small>
-      {error && <Warning>{error}</Warning>}
       {full && (
         <Warning>
           {t(
@@ -112,6 +121,9 @@ export function Projects({
         >
           {p && <h3>{actions[action]}</h3>}
           <Field name={t('ชื่อ', 'Name')} value={name} set={edit} />
+          {name.length > 256 && (
+            <Warning>{t('ตั้งชื่อไม่เกิน 256 ตัวอักษร', 'Use at most 256 characters for the name.')}</Warning>
+          )}
           <div className="actions">
             <button type="button" onClick={() => (p ? mode('') : close())}>
               {t('ย้อนกลับ', 'Back')}
@@ -137,6 +149,7 @@ export function Projects({
                   }
                   onClick={() => {
                     if (k === 'new') return guided()
+                    fail(undefined)
                     mode(k)
                     edit(
                       k === 'rename'
@@ -172,29 +185,39 @@ export function Projects({
               </button>
             </div>
           )}
-          <h3>{t('เปิด JSON หรือไฟล์รุ่นเดิม', 'Open project or legacy JSON')}</h3>
-          <input
-            aria-label="JSON"
-            data-testid="import-json"
-            type="file"
-            accept=".json"
-            onChange={async (e) => {
-              const f = e.target.files?.[0]
-              if (!f) return
-              try {
-                load(JSON.parse(await f.text()), true)
-              } catch {
-                fail(t('ไฟล์ JSON เสีย โครงการเดิมยังอยู่', 'Invalid JSON. Current project retained.'))
-              }
-            }}
-          />
+          <div ref={picker}>
+            <h3>{t('เปิด JSON หรือไฟล์รุ่นเดิม', 'Open project or legacy JSON')}</h3>
+            <input
+              aria-label="JSON"
+              data-testid="import-json"
+              type="file"
+              accept=".json"
+              onChange={async (e) => {
+                const f = e.currentTarget.files?.[0]
+                if (!f) return
+                e.currentTarget.value = ''
+                try {
+                  load(JSON.parse(await f.text()), true)
+                } catch {
+                  fail({ message: t('อ่านไฟล์ JSON นี้ไม่ได้', 'Invalid JSON.') + retained + retry })
+                }
+              }}
+            />
+            {error && <Warning>{error.message}</Warning>}
+            {error?.detail && (
+              <details>
+                <summary>{t('รายละเอียดทางเทคนิค', 'Technical details')}</summary>
+                <code>{error.detail}</code>
+              </details>
+            )}
+          </div>
           {legacy && (
             <button
               onClick={() => {
                 try {
                   load(JSON.parse(legacy), true)
                 } catch {
-                  fail('Legacy JSON')
+                  fail({ message: t('อ่านไฟล์ JSON รุ่นเดิมไม่ได้', 'Invalid legacy JSON.') + retained + retry })
                 }
               }}
             >
