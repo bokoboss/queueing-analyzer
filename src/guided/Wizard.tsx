@@ -6,7 +6,13 @@ import { Site, Cars, Rhythm, Gate, Review, Steps, labels, ErrorText } from './St
 import { syncSteps, useStepHistory } from './history'
 import './wizard.css'
 
-export type WizardProgress = { draft: Draft; page: number; highest: number; editing: boolean }
+export type WizardProgress = {
+  draft: Draft
+  page: number
+  highest: number
+  editing: boolean
+  initialGate?: string
+}
 export type WizardStatus = WizardProgress & { changed: boolean }
 interface Props {
   ref?: Ref<WizardStatus>
@@ -37,7 +43,8 @@ export function Wizard({
   switchToAdvanced,
 }: Props) {
   const t = translate(en)
-  const [baseline] = useState(initial)
+  // A language switch changes the default gate label. It is not an edit to a restored draft.
+  const [baseline] = useState(() => ({ ...initial, gate: resume?.initialGate ?? initial.gate }))
   const [d, change] = useState(resume?.draft ?? initial)
   const [page, setPage] = useState(
     () =>
@@ -51,6 +58,7 @@ export function Wizard({
     ref,
     () => ({
       draft: d,
+      initialGate: baseline.gate,
       page,
       highest,
       editing,

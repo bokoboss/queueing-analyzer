@@ -34,12 +34,12 @@
 .q-settings-title,
 .q-examples {
   padding-bottom: 16px;
-  border-bottom: 1px solid #dcded4;
+  border-bottom: 1px solid var(--border);
 }
 .quick-controls .q-examples {
   padding: 16px 0 0;
   border-bottom: 0;
-  border-top: 1px solid #dcded4;
+  border-top: 1px solid var(--border);
 }
 .q-examples .field > span {
   display: flex;
@@ -59,7 +59,7 @@
   gap: 8px;
 }
 .q-source {
-  color: #576a63;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
   margin: 4px 0 0;
@@ -70,7 +70,7 @@
 .q-description,
 .q-hint,
 .q-empty p {
-  color: #576a63;
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.7;
   margin: 8px 0 0;
@@ -81,7 +81,7 @@
   gap: 6px;
   align-items: center;
   font-weight: 600;
-  color: #166550;
+  color: var(--green);
   padding: 4px 0;
   font-size: 14px;
 }
@@ -105,7 +105,7 @@
   padding: 2px 8px 2px 20px;
   min-width: 0;
   border-radius: 0;
-  border-left: 1px solid #dcded4;
+  border-left: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .q-highlights button:first-child {
@@ -117,10 +117,10 @@
   gap: 9px;
   align-items: center;
   font-size: 14px;
-  color: #576a63;
+  color: var(--muted);
 }
 .q-highlights svg {
-  color: #906423;
+  color: var(--gold-text);
 }
 .q-highlights strong {
   display: inline-block;
@@ -130,16 +130,16 @@
     'Liberation Serif',
     serif;
   letter-spacing: -1.5px;
-  color: #193f36;
+  color: var(--text);
 }
 .q-highlights small {
-  color: #576a63;
+  color: var(--muted);
 }
 .q-rates {
   display: grid;
   gap: 0 24px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid #dcded4;
+  border-top: 1px solid var(--border);
   margin: 12px 0;
   padding-top: 9px;
 }
@@ -152,20 +152,20 @@
   text-align: left;
   font-size: 14px;
   padding: 6px 0;
-  color: #576a63;
+  color: var(--muted);
 }
 .q-rates button b {
   font-weight: 600;
-  color: #193f36;
+  color: var(--text);
 }
 .q-rates button:hover,
 .q-highlights button:hover,
 .q-percentiles button:hover {
-  background: #f5f4ed;
+  background: var(--page-bg);
 }
 .q-method,
 .q-point {
-  background: #f6f5ef;
+  background: var(--page-bg);
   margin-top: 14px;
   border-radius: 9px;
   padding: 12px 17px;
@@ -197,20 +197,20 @@
 }
 .q-switch {
   display: flex;
-  background: #f6f5ef;
-  border: 1px solid #dcded4;
+  background: var(--page-bg);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 3px;
   max-width: 100%;
 }
 .q-switch button {
-  color: #576a63;
+  color: var(--muted);
   padding: 6px 12px;
   font-size: 14px;
   border-radius: 5px;
 }
 .q-switch button[aria-pressed='true'] {
-  background: #166550;
+  background: var(--green);
   color: white;
 }
 .q-percentiles {
@@ -226,20 +226,20 @@
   align-items: baseline;
   gap: 7px;
   padding: 4px 0;
-  color: #576a63;
+  color: var(--muted);
   font-size: 14px;
 }
 .q-percentiles button span {
   font-weight: 600;
 }
 .q-percentiles button b {
-  color: #193f36;
+  color: var(--text);
   font-size: 18px;
   overflow-wrap: anywhere;
 }
 .q-distribution details summary {
   font-size: 14px;
-  color: #166550;
+  color: var(--green);
   cursor: pointer;
 }
 .q-distribution details > div {
@@ -249,10 +249,10 @@
 .q-sensitivity select {
   font-size: 14px;
   padding: 8px 11px;
-  color: #193f36;
-  border: 1px solid #d9ddd4;
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fafaf6;
+  background: var(--field-bg);
   max-width: 100%;
 }
 .q-sensitivity .table-wrap {
@@ -273,17 +273,17 @@
   font-weight: 500;
   text-align: center;
   padding: 7px 4px;
-  color: #576a63;
+  color: var(--muted);
 }
 .q-sensitivity th:first-child {
   position: sticky;
   left: 0;
-  background: #fffefa;
+  background: var(--paper);
 }
 .q-sensitivity td button {
   display: block;
   padding: 7px;
-  color: #193f36;
+  color: var(--text);
   text-align: center;
   width: 100%;
   border-radius: 3px;
@@ -291,15 +291,15 @@
   min-width: 60px;
 }
 .q-sensitivity button[data-base='true'] {
-  box-shadow: inset 0 0 0 2px #166550;
+  box-shadow: inset 0 0 0 2px var(--green);
 }
 .q-sensitivity td button[aria-pressed='true'],
 .q-sensitivity td button:hover {
-  box-shadow: inset 0 0 0 2px #906423;
+  box-shadow: inset 0 0 0 2px var(--gold-text);
 }
 .q-empty svg {
   margin-bottom: 15px;
-  color: #906423;
+  color: var(--gold-text);
 }
 @media (max-width: 1080px) {
   .q-highlights {
@@ -314,7 +314,7 @@
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 600px) {
   .q-percentiles {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

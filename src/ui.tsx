@@ -140,30 +140,61 @@ export function Select<T extends string>({
     </label>
   )
 }
-export function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+export function Table({
+  head,
+  rows,
+  scrollHint,
+}: {
+  head: string[]
+  rows: ReactNode[][]
+  scrollHint?: string
+}) {
+  const container = useRef<HTMLDivElement>(null)
+  const hint = useId()
+  const [overflow, setOverflow] = useState(false)
+  useEffect(() => {
+    const el = container.current
+    if (!scrollHint || !el) return
+    const observer = new ResizeObserver(() => setOverflow(el.scrollWidth > el.clientWidth + 1))
+    observer.observe(el)
+    observer.observe(el.querySelector('table')!)
+    return () => observer.disconnect()
+  }, [scrollHint])
   return (
-    <div className="table-wrap" tabIndex={0}>
-      <table>
-        <thead>
-          <tr>
-            {head.map((x, i) => (
-              <th scope="col" key={i}>
-                {x}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((x, j) => (
-                <td key={j}>{x == null ? '—' : typeof x === 'number' ? display(x) : x}</td>
+    <>
+      {scrollHint && overflow && (
+        <small id={hint} className="scroll-hint">
+          <span aria-hidden="true">↔</span> {scrollHint}
+        </small>
+      )}
+      <div
+        ref={container}
+        className="table-wrap"
+        tabIndex={0}
+        aria-describedby={scrollHint && overflow ? hint : undefined}
+      >
+        <table>
+          <thead>
+            <tr>
+              {head.map((x, i) => (
+                <th scope="col" key={i}>
+                  {x}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                {r.map((x, j) => (
+                  <td key={j}>{x == null ? '—' : typeof x === 'number' ? display(x) : x}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 export function Pages<T>({

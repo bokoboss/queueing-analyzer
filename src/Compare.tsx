@@ -79,6 +79,10 @@ function ComparisonForm({
       ...rows.map((r) => (des ? Math.max(r.summary.peak ?? 0, r.summary.storage ?? 0) : r.summary.wait) ?? 0),
     ) * 1.13
   const best = optimum(rows, g.variable)
+  // Keep the assessed value (including its interval) when it is also a summary column.
+  const metric = rows[0]?.metric
+  const showWait = metric !== 'meanWait' && metric !== 'Wq'
+  const showPeak = des && metric !== 'peakM'
   const sourceError =
     c.metric === 'none'
       ? undefined
@@ -477,11 +481,13 @@ function ComparisonForm({
                 </button>
               </div>
               <Table
+                scrollHint={t('เลื่อนตารางแนวนอนเพื่อดูคอลัมน์ที่เหลือ', 'Scroll horizontally to see more columns')}
                 head={[
                   t('ทางเลือก', 'Option'),
                   t('บริการฐาน (s)', 'Base service (s)'),
-                  t('รอเฉลี่ย (s)', 'Wait (s)'),
-                  ...(des ? [t('สูงสุด (m)', 'Peak (m)'), t('ล้นเฉลี่ย (min)', 'Exceed (min)')] : []),
+                  ...(showWait ? [t('รอเฉลี่ย (s)', 'Wait (s)')] : []),
+                  ...(showPeak ? [t('สูงสุด (m)', 'Peak (m)')] : []),
+                  ...(des ? [t('ล้นเฉลี่ย (min)', 'Exceed (min)')] : []),
                   (names[rows[0].metric as Metric] ?? rows[0].metric) + ' (' + rows[0].unit + ')',
                   'Δ',
                   'Δ %',
@@ -492,8 +498,9 @@ function ComparisonForm({
                     {rowLabel(r, en)}
                   </button>,
                   r.summary.service,
-                  r.summary.wait,
-                  ...(des ? [r.summary.peak, r.summary.exceed == null ? null : r.summary.exceed / 60] : []),
+                  ...(showWait ? [r.summary.wait] : []),
+                  ...(showPeak ? [r.summary.peak] : []),
+                  ...(des ? [r.summary.exceed == null ? null : r.summary.exceed / 60] : []),
                   <span>
                     {display(r.value)}
                     {r.ci && <small> [{r.ci.map((x) => display(x)).join(', ')}]</small>}

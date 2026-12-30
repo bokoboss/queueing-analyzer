@@ -147,6 +147,16 @@ export const projectSchema = z
       ctx.addIssue({ code: 'custom', message: 'SCENARIO_IDS' })
   })
 export type Project = z.infer<typeof projectSchema>
+
+export function removeActiveScenario(p: Project): Project {
+  const index = p.scenarios.findIndex((s) => s.id === p.activeId)
+  if (index < 0) throw Error('SCENARIO_UNAVAILABLE')
+  const scenarios = p.scenarios
+    .filter((s) => s.id !== p.activeId)
+    .map((s) => (s.parentId === p.activeId ? { ...s, parentId: '' } : s))
+  const activeId = (scenarios[index] ?? scenarios.at(-1))?.id ?? ''
+  return { ...p, scenarios, activeId, revision: p.revision + 1 }
+}
 export interface Run {
   runId: string
   inputHash: string

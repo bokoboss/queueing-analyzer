@@ -18,7 +18,7 @@
   background: #f0f6f0;
 }
 .result-summary.selected-run {
-  border-inline-start-color: var(--line);
+  border-inline-start-color: var(--border);
   padding-block: 14px;
 }
 .selected-run .result-headline > svg {
@@ -50,7 +50,7 @@
   color: var(--warning);
 }
 .result-summary.review .result-headline > svg {
-  color: #826028;
+  color: var(--gold-text);
 }
 .result-headline p,
 .result-length {
@@ -78,7 +78,7 @@
   align-items: start;
   gap: 4px;
   padding: 3px 5px 3px clamp(12px, 1.6vw, 24px);
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border);
   border-radius: 0;
   font-size: 14px;
   text-align: left;
@@ -91,7 +91,7 @@
   color: var(--muted);
 }
 .result-cards .lucide {
-  color: #8c6a36;
+  color: var(--gold-text);
   width: 16px;
   height: 16px;
 }
@@ -106,7 +106,7 @@
 }
 @container (width < 773px) {
   .result-cards {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--border);
     padding-top: 12px;
   }
   .result-cards button:first-child {
@@ -213,7 +213,7 @@
   color: var(--green);
 }
 .replay-extra > summary svg.lucide {
-  color: #85622d;
+  color: var(--gold-text);
   margin: 0 9px;
   vertical-align: middle;
 }
@@ -229,7 +229,7 @@
 }
 .replay-extra > .panel {
   border: none;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   border-radius: 0 0 14px 14px;
   box-shadow: none;
 }
@@ -263,7 +263,7 @@
     margin-inline: 5px;
   }
 }
-@media (max-width: 365px) {
+@media (max-width: 380px) {
   .scene-top .tight button.alert {
     font-size: 11px;
     padding-inline: 4px;

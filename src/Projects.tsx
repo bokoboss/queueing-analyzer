@@ -1,19 +1,43 @@
 import { useEffect, useRef, useState } from 'react'
 import { ZodError } from 'zod'
-import { Copy, Download, FolderOpen, Plus, RefreshCw, Save } from 'lucide-react'
-import {
-  examples,
-  newProject,
-  parseProject,
-  projectSchema,
-  scenario,
-  type Project,
-  type Scenario,
-} from './domain'
+import { Copy, Download, FolderOpen, Plus, RefreshCw, Save, Trash2, Undo2, X } from 'lucide-react'
+import { newProject, parseProject, projectSchema, scenario, type Project, type Scenario } from './domain'
 import { getPreference, jsonBackup, projectWriter, recent, restore } from './store'
 import { scenarioLabel } from './scenarioLabel'
 import { Dialog, Field, Warning, translate } from './ui'
 import { isFull } from './guided/alternatives'
+
+type Kind = 'project' | 'scenario'
+
+export function UndoNotice({
+  kind,
+  en,
+  undo,
+  busy,
+  dismiss,
+}: {
+  kind: Kind
+  en: boolean
+  undo: () => void
+  busy: boolean
+  dismiss: () => void
+}) {
+  const t = translate(en)
+  return (
+    <div className="notice undo-notice row" role="status">
+      <span>
+        {kind === 'project' ? t('ลบโครงการแล้ว', 'Project deleted') : t('ลบทางเลือกแล้ว', 'Scenario deleted')}
+      </span>
+      <button disabled={busy} onClick={undo}>
+        <Undo2 />
+        {t('เลิกทำ', 'Undo')}
+      </button>
+      <button disabled={busy} onClick={dismiss} aria-label={t('ปิดการแจ้งเตือน', 'Dismiss')}>
+        <X />
+      </button>
+    </div>
+  )
+}
 
 export function ProjectConflict({
   project,
@@ -28,7 +52,7 @@ export function ProjectConflict({
 }) {
   const t = translate(en)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'deleted' | 'storage'>()
   const valid = projectSchema.safeParse(project).success
   async function resolve(copy: boolean) {
     setBusy(true)
@@ -40,11 +64,15 @@ export function ProjectConflict({
         openStored(q)
       } else {
         const q = await restore(project.projectId)
-        if (!q || q.projectId !== project.projectId) throw Error('PROJECT_UNAVAILABLE')
+        if (!q || q.projectId !== project.projectId) {
+          setFailed('deleted')
+          setBusy(false)
+          return
+        }
         openStored(q)
       }
     } catch {
-      setFailed(true)
+      setFailed('storage')
       setBusy(false)
     }
   }
@@ -67,7 +95,12 @@ export function ProjectConflict({
       )}
       {failed && (
         <Warning>
-          {t('เข้าถึงโครงการไม่ได้ ลองอีกครั้งหรือสำรอง JSON', 'Storage unavailable. Retry or back up JSON.')}
+          {failed === 'deleted'
+            ? t(
+                'โครงการนี้ถูกลบไปแล้ว บันทึกเป็นสำเนาหรือสำรอง JSON เพื่อเก็บข้อมูลในแท็บนี้',
+                'This project was deleted. Save a copy or back up JSON to keep the work in this tab.',
+              )
+            : t('เข้าถึงโครงการไม่ได้ ลองอีกครั้งหรือสำรอง JSON', 'Storage unavailable. Retry or back up JSON.')}
         </Warning>
       )}
       <div className="actions">
@@ -92,6 +125,8 @@ export function Projects({
   open,
   openStored,
   guided,
+  demo,
+  remove,
   initial = '',
 }: {
   p: Project | null
@@ -100,6 +135,8 @@ export function Projects({
   open: (p: Project, run?: boolean) => void
   openStored: (p: Project) => void
   guided: () => void
+  demo: () => void
+  remove: (kind: Kind, target: Project) => Promise<boolean>
   initial?: string
 }) {
   const s = p?.scenarios.find((x) => x.id === p.activeId)
@@ -110,6 +147,8 @@ export function Projects({
     [action, mode] = useState(initial),
     [name, edit] = useState(initial === 'duplicate' && s ? scenarioLabel(s, en) + ' (2)' : '')
   const picker = useRef<HTMLDivElement>(null)
+  const [pending, ask] = useState<{ kind: Kind; target: Project }>()
+  const [busy, setBusy] = useState(false)
   const historyError = t('อ่านรายการโครงการในเครื่องไม่ได้', 'Could not read projects on this device.')
   useEffect(() => {
     recent()
@@ -151,8 +190,10 @@ export function Projects({
     if (action === 'new') return open(newProject(title))
     if (!p) return
     if (action === 'copy') open({ ...p, name: title, projectId: crypto.randomUUID(), revision: 1 }, false)
-    else if (action === 'rename') open({ ...p, name: title, revision: p.revision + 1 }, false)
-    else {
+    else if (action === 'rename') {
+      if (title === p.name) return close()
+      open({ ...p, name: title, revision: p.revision + 1 }, false)
+    } else {
       if (full) return
       const next: Scenario =
         action === 'duplicate' && s
@@ -167,6 +208,67 @@ export function Projects({
     rename: t('เปลี่ยนชื่อโครงการ', 'Rename project'),
     create: t('สร้างทางเลือก', 'New scenario'),
     duplicate: t('ทำสำเนาทางเลือก', 'Duplicate scenario'),
+  }
+  const deleteScenario = t('ลบทางเลือก', 'Delete scenario')
+  const deleteProject = t('ลบโครงการ', 'Delete project')
+  if (pending) {
+    const { kind, target } = pending
+    const title = kind === 'project' ? deleteProject : deleteScenario
+    const cancel = () => {
+      if (busy) return
+      ask(undefined)
+      fail(undefined)
+    }
+    async function confirmDeletion() {
+      setBusy(true)
+      try {
+        if (!(await remove(kind, target))) {
+          fail({
+            message: t(
+              'ข้อมูลอาจเปลี่ยนไป กรุณาปิดแล้วเปิดรายการอีกครั้ง',
+              'Data may have changed. Close and reopen the project list.',
+            ),
+          })
+        }
+      } catch {
+        fail({ message: t('ลบข้อมูลในเครื่องไม่ได้ ลองอีกครั้ง', 'Could not delete local data. Try again.') })
+      } finally {
+        setBusy(false)
+      }
+    }
+    return (
+      <Dialog key="delete" title={title} close={cancel}>
+        <h3>
+          {kind === 'scenario' && s
+            ? scenarioLabel(s, en)
+            : target.name + ' · r' + target.revision + ' · ' + target.projectId.slice(0, 5)}
+        </h3>
+        <p>
+          {kind === 'project'
+            ? t(
+                'ลบโครงการนี้และทุกทางเลือกออกจากเบราว์เซอร์นี้ไหม',
+                'Delete this project and all its scenarios from this browser?',
+              )
+            : t('ลบทางเลือกนี้ออกจากโครงการไหม', 'Delete this scenario from the project?')}
+        </p>
+        <small>
+          {t(
+            'เลิกทำได้ก่อนแก้ข้อมูล เปิดโครงการอื่น หรือโหลดหน้าใหม่',
+            'You can undo before editing, opening another project or reloading.',
+          )}
+        </small>
+        {error && <Warning>{error.message}</Warning>}
+        <div className="actions">
+          <button disabled={busy} onClick={cancel}>
+            {t('ยกเลิก', 'Cancel')}
+          </button>
+          <button className="delete-action" disabled={busy} onClick={confirmDeletion}>
+            <Trash2 />
+            {title}
+          </button>
+        </div>
+      </Dialog>
+    )
   }
   return (
     <Dialog
@@ -251,10 +353,23 @@ export function Projects({
                 <Download />
                 {t('สำรองโครงการ JSON', 'Back up project JSON')}
               </button>
-              <button onClick={() => open(examples(en), true)}>
+              <button onClick={demo}>
                 <FolderOpen />
                 {t('เปิดตัวอย่างหน้าไม้กั้น', 'Open gate example')}
               </button>
+              {s && (
+                <button
+                  className="delete-action"
+                  disabled={!available}
+                  onClick={() => {
+                    fail(undefined)
+                    ask({ kind: 'scenario', target: p })
+                  }}
+                >
+                  <Trash2 />
+                  {deleteScenario}
+                </button>
+              )}
               <button
                 onClick={() => {
                   if (confirm(t('ล้างทางเลือกในโครงการนี้และเริ่มใหม่หรือไม่', 'Clear this project and start again?')))
@@ -306,12 +421,26 @@ export function Projects({
             </button>
           )}
           {!!all.length && <h3>{t('โครงการในเครื่อง', 'On this device')}</h3>}
-          <div className="project-actions">
+          <div className="project-list">
             {all.map((x) => (
-              <button key={x.projectId} onClick={() => loadStored(x.projectId)}>
-                <FolderOpen />
-                {x.name} · r{x.revision} · {x.projectId.slice(0, 5)}
-              </button>
+              <div key={x.projectId}>
+                <button onClick={() => loadStored(x.projectId)}>
+                  <FolderOpen />
+                  {x.name} · r{x.revision} · {x.projectId.slice(0, 5)}
+                </button>
+                <button
+                  className="delete-action"
+                  aria-label={[deleteProject, x.name, x.projectId.slice(0, 5)].join(' · ')}
+                  title={deleteProject}
+                  disabled={x.projectId === p?.projectId && !available}
+                  onClick={() => {
+                    fail(undefined)
+                    ask({ kind: 'project', target: x })
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
             ))}
           </div>
         </>

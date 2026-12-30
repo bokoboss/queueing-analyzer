@@ -24,7 +24,7 @@
 .report-shortcut span {
   white-space: nowrap;
   font-size: 13px;
-  background: #e8f1e9;
+  background: var(--notice-bg);
   border-radius: 6px;
   padding: 3px 6px;
   color: var(--green);
@@ -58,7 +58,7 @@
   margin-top: 8px;
 }
 .report-options .check {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .report-options .check input,
 .report-export .check input {
@@ -169,7 +169,7 @@ dialog:has(.report-export, .trace-actions) .dialog-head button {
     gap: 5px;
   }
 }
-@media (max-width: 385px) {
+@media (max-width: 380px) {
   .toolbar:has(.report-shortcut) > button:not(.period) svg {
     display: none;
   }

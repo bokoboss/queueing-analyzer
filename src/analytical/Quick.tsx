@@ -17,7 +17,7 @@ import { GridComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import katex from 'katex'
 import { Field, Select, Table, Warning, translate, type Translate } from '../ui'
-import { display, type TraceStep } from '../trace'
+import { display, displayEstimate, type TraceStep } from '../trace'
 import {
   analyze,
   exampleQuick,
@@ -599,6 +599,7 @@ function Sensitivity({
                 <th scope="row">{row[0].input.c}</th>
                 {row.map((cell, i) => {
                   const value = cell.values[metric]
+                  const label = value == null ? '—' : displayEstimate(value, t)
                   const base = cell.input.c === input.c && cell.input.lambda === input.lambda
                   const weight = max && value ? Math.sqrt(value / max) : 0
                   return (
@@ -616,7 +617,7 @@ function Sensitivity({
                           ', ' +
                           metric +
                           ' ' +
-                          (cell.state === 'unstable' ? t('ไม่เสถียร', 'unstable') : display(value))
+                          (cell.state === 'unstable' ? t('ไม่เสถียร', 'unstable') : label)
                         }
                         style={{
                           backgroundColor:
@@ -625,7 +626,7 @@ function Sensitivity({
                               : 'rgba(22,101,80,' + (0.025 + 0.26 * weight) + ')',
                         }}
                       >
-                        {cell.state === 'unstable' ? '∞' : value == null ? '—' : display(value)}
+                        {cell.state === 'unstable' ? '∞' : label}
                       </button>
                     </td>
                   )
@@ -678,8 +679,8 @@ function Reading({ input, result: r, t }: { input: QuickInput; result: QuickResu
       : finite
         ? t('เมื่อเต็มจะไม่รับผู้มาใหม่', 'New arrivals leave when full')
         : t(
-            'รอก่อนรับบริการเฉลี่ย ' + display(r.Wq) + ' วินาที',
-            'Average wait before service is ' + display(r.Wq) + ' seconds',
+            'รอก่อนรับบริการเฉลี่ย ' + displayEstimate(r.Wq, t) + ' วินาที',
+            'Average wait before service is ' + displayEstimate(r.Wq, t).toLowerCase() + ' seconds',
           )
   return (
     <>
@@ -796,7 +797,7 @@ function Results({ input, result: r, inspect, en, onChange }: QuickProps & { res
                   <Icon size={17} />
                   {label}
                 </span>
-                <strong>{byId(id).displayValue}</strong> <small>{unit(byId(id).unit)}</small>
+                <strong>{displayEstimate(byId(id).rawValue, t)}</strong> <small>{unit(byId(id).unit)}</small>
               </button>
             ))}
           </div>

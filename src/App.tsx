@@ -1,22 +1,15 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity,
-  BookOpen,
   CalendarDays,
   ChevronDown,
-  Columns2,
   Copy,
   Download,
-  FileText,
-  FolderOpen,
   Play,
   Plus,
-  Save,
   Settings2,
   Square,
   Pencil,
   ListChecks,
-  FlaskConical,
   SlidersHorizontal,
 } from 'lucide-react'
 import {
@@ -33,13 +26,17 @@ import {
   type ComparisonRow,
   type Criterion,
 } from './domain'
-import { restore, projectWriter, getPreference, setPreference } from './store'
-import { saveTab, takeReload, type TabState } from './reload'
-import { Dialog, translate, Warning } from './ui'
-import { ProjectConflict, Projects } from './Projects'
-import { Brand, DemoNotice, Welcome } from './Welcome'
+import { getPreference, setPreference } from './store'
+import { useTabReload, type TabState } from './reload'
+import { translate, Warning } from './ui'
+import { ProjectConflict, Projects, UndoNotice } from './Projects'
+import { useProjectSession, type Origin } from './useProjectSession'
+import { DemoNotice, Welcome } from './Welcome'
+import { Brand, WorkspaceHeader } from './Header'
 import { scenarioLabel, usesGateTemplate } from './scenarioLabel'
-import { Advanced, Inputs, DemandImport, Metadata, validation } from './Inputs'
+import { Advanced, Inputs, validation } from './Inputs'
+import { Metadata } from './Metadata'
+import { DemandImport } from './DemandImport'
 import { Replay } from './Replay'
 import type { TraceStep } from './trace'
 import { Quick } from './analytical/Quick'
@@ -49,17 +46,14 @@ import type { Format, ReportContext } from './report'
 import type { Job } from './worker'
 import { startJob } from './workerClient'
 import type { Grid } from './design'
-import { Wizard, type WizardProgress, type WizardStatus } from './guided/Wizard'
-import { syncSteps } from './guided/history'
-import { fresh, sample, type Draft } from './guided/model'
-import { guidedDraft, guidedProject, arrivalDescription, gateLabel } from './guidedScenario'
+import type { WizardProgress, WizardStatus } from './guided/Wizard'
+import { GuidedEntry, type Entry, type Exit } from './guided/Entry'
+import { guidedDraft, arrivalDescription, gateLabel } from './guidedScenario'
 import { TrialActions, useExperiments } from './Experiments'
 import { isFull, previewProject, refreshTrial } from './guided/alternatives'
 
 type View = TabState['view']
 type Modal = 'projects' | 'advanced' | 'sampling' | 'import' | 'meta' | 'details' | 'export' | ''
-type Entry = NonNullable<TabState['form']>['entry']
-type Exit = 'cancel' | 'manual' | 'own'
 type Method = Scenario['mode']
 function compatible(a: Scenario, base: Scenario) {
   return base.mode === 'des' || base.quick.unit === a.quick.unit
@@ -80,18 +74,14 @@ function comparisonJob(project: Project, base: Scenario, grid?: Grid): Job {
 export function App() {
   const [en, language] = useState(() => getPreference('qa2.lang') === 'en'),
     t = translate(en)
-  // Keep a suggested project separate from the active one. The welcome page must never autosave.
-  const [p, setProject] = useState<Project | null>(),
-    [latest, setLatest] = useState<Pick<Project, 'name' | 'projectId'>>(),
-    [view, tab] = useState<View>('des'),
+  const [view, tab] = useState<View>('des'),
     [method, setMethod] = useState<Method>('des'),
     [comparisonMethod, setComparisonMethod] = useState<Method>('des'),
     [modal, popup] = useState<Modal>(''),
     [initial, setInitial] = useState('')
   const [busy, progress] = useState(''),
     [error, fail] = useState(''),
-    [notice, note] = useState(''),
-    [saveError, saveFail] = useState(false)
+    [notice, note] = useState('')
   const [run, result] = useState<Run>(),
     [rows, compare] = useState<ComparisonRow[]>([])
   const [metric, choose] = useState(''),
@@ -102,15 +92,11 @@ export function App() {
   const current = useRef<(() => void) | null>(null)
   const [retryJob, setRetryJob] = useState<Job>()
   const failure = useRef<HTMLDivElement>(null)
-  const lastValid = useRef<Scenario | undefined>(undefined)
-  const restored = useRef<Project | undefined>(undefined)
-  const writer = useRef<ReturnType<typeof projectWriter> | undefined>(undefined)
-  const [conflict, setConflict] = useState<'prompt' | 'paused'>()
-  const stored = p?.scenarios.find((x) => x.id === p.activeId)
+  const session = useProjectSession(en, note, resume, close, leaveProject)
+  const { p, latest, stored, lastValid, example, conflict, setConflict, deleted } = session
   const s = useMemo(() => stored && forMethod(stored, method), [stored, method])
   const [entry, enter] = useState<Entry>()
   const wizard = useRef<WizardStatus>(null)
-  const [discard, setDiscard] = useState<Exit>()
   const [resumedForm, setResumedForm] = useState<WizardProgress>()
   // A draft never becomes part of the example project.
   const [held, hold] = useState<WizardProgress>()
@@ -178,24 +164,14 @@ export function App() {
     popup('')
     setInitial('')
   }
-  function open(
-    q: Project,
-    auto = false,
-    target?: View,
-    origin: 'change' | 'stored' | 'selection' = 'change',
-    previous?: TabState,
-  ) {
-    if (origin === 'stored' || q.projectId !== p?.projectId) {
-      writer.current = projectWriter(origin === 'stored' ? q.revision : undefined)
-      setConflict(undefined)
-    }
-    if (origin !== 'change') restored.current = q
-    if (entry !== 'example' && q.projectId !== p?.projectId) hold(undefined)
+  function open(q: Project, auto = false, target?: View, origin: Origin = 'change', previous?: TabState) {
+    const restoringExample = deleted?.kind === 'project' && deleted.data.project.projectId === q.projectId
+    if (entry !== 'example' && origin !== 'example' && !restoringExample && q.projectId !== p?.projectId)
+      hold(undefined)
     clear()
     close()
-    setLatest(undefined)
     setResumedForm(undefined)
-    setProject(q)
+    session.activate(q, origin)
     enter(undefined)
     setManual(false)
     toggle(false)
@@ -220,140 +196,63 @@ export function App() {
     )
       compute(active)
   }
-  function resume(q: Project, previous?: TabState) {
+  function resume(q: Project, previous?: TabState, temporary = false) {
     const activeId = previous?.activeId
     if (activeId && q.scenarios.some((a) => a.id === activeId)) q = { ...q, activeId }
     open(
       q,
       previous?.calculated || q.scenarios.every((x) => x.sourceType === 'synthetic'),
       previous?.view,
-      'stored',
+      temporary ? 'example' : 'stored',
       previous,
     )
     setManual(previous?.manual ?? false)
     window.scrollTo(0, 0)
   }
-  function showWelcome(q?: Project) {
-    setLatest(q && { name: q.name, projectId: q.projectId })
-    setProject(null)
+  function leaveProject() {
+    clear()
+    setManual(false)
+    window.scrollTo(0, 0)
   }
-  async function continueProject() {
-    if (!latest) return
-    // Re-read the named project in case another tab edited it while this page was open.
-    setProject(undefined)
-    try {
-      const q = await restore(latest.projectId)
-      if (q?.projectId === latest.projectId) resume(q)
-      else showWelcome(q)
-    } catch {
-      saveFail(true)
-      showWelcome()
-    }
-  }
-  const saveOnLeave = useEffectEvent(() => {
-    if (p === undefined) return
-    saveTab({
-      projectId: p?.projectId,
-      activeId: p?.activeId,
-      revision: p?.revision,
-      view,
-      method,
-      comparisonMethod,
-      manual,
-      calculated: !!run,
-      form: entry && wizard.current ? { entry, progress: wizard.current } : undefined,
-      held,
-    })
-  })
-  useEffect(() => {
-    let live = true
-    const previous = takeReload()
-    const leave = () => saveOnLeave()
-    window.addEventListener('pagehide', leave)
-    restore(previous?.projectId)
-      .catch(() => {
-        if (live) saveFail(true)
-        return undefined
-      })
-      .then((q) => {
-        if (!live) return
-        const sameProject = q && q.projectId === previous?.projectId
-        if (sameProject) {
-          resume(q, previous)
-        } else showWelcome(q)
-        const form = previous?.form
-        if (form) {
-          // Never attach a draft to inputs changed in another tab, or lose it on reload.
-          const linked = form.entry === 'edit' || form.entry === 'append'
-          const compatible =
-            sameProject &&
-            q.revision === previous.revision &&
-            (!previous.activeId || q.scenarios.some((a) => a.id === previous.activeId))
-          enter(linked && !compatible ? 'recovered' : form.entry)
-          setResumedForm(form.progress)
-        }
-        if (previous?.held) hold(previous.held)
-      })
-    return () => {
-      live = false
-      window.removeEventListener('pagehide', leave)
-      current.current?.()
-    }
-  }, [])
+  useTabReload(
+    () =>
+      p === undefined
+        ? undefined
+        : {
+            projectId: p?.projectId,
+            example,
+            activeId: p?.activeId,
+            revision: p?.revision,
+            view,
+            method,
+            comparisonMethod,
+            manual,
+            calculated: !!run,
+            form: entry && wizard.current ? { entry, progress: wizard.current } : undefined,
+            held,
+          },
+    ({ project, previous, temporary, form, held, failed }) => {
+      if (project && previous) resume(project, previous, temporary)
+      else session.showWelcome(project)
+      if (failed) session.saveFail(true)
+      if (form) {
+        enter(form.entry)
+        setResumedForm(form.progress)
+      }
+      if (held) hold(held)
+    },
+    () => current.current?.(),
+  )
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'th'
     setPreference('qa2.lang', en ? 'en' : 'th')
   }, [en])
-  async function saveProject(q: Project, manualSave = false) {
-    const write = writer.current
-    if (!write) return
-    if (conflict) {
-      if (manualSave) setConflict('prompt')
-      return
-    }
-    try {
-      const saved = await write(q)
-      if (write !== writer.current) return
-      saveFail(false)
-      if (!saved) {
-        note('')
-        setConflict('prompt')
-      } else if (manualSave) note(t('บันทึกในเครื่องแล้ว', 'Saved locally'))
-    } catch {
-      if (write === writer.current) saveFail(true)
-    }
-  }
-  useEffect(() => {
-    if (!conflict) return
-    const protect = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', protect)
-    return () => window.removeEventListener('beforeunload', protect)
-  }, [conflict])
-  useEffect(() => {
-    if (!p || !projectSchema.safeParse(p).success) return
-    lastValid.current = stored
-    // Opening saved data and browsing scenarios are reads, not edits.
-    if (restored.current === p) {
-      restored.current = undefined
-      return
-    }
-    void saveProject(p)
-  }, [p])
   useEffect(() => {
     if (!notice) return
     const id = setTimeout(() => note(''), 4000)
     return () => clearTimeout(id)
   }, [notice])
-  const inWizard = !!entry
-  useEffect(() => {
-    if (inWizard) return () => syncSteps(0)
-  }, [inWizard])
-  function requestExit(target: Exit) {
-    if (wizard.current?.changed) setDiscard(target)
-    else leaveWizard(target)
-  }
   function leaveWizard(target: Exit) {
-    setDiscard(undefined)
     if (target === 'manual') return projects('new')
     if (target === 'own') return begin('new')
     setResumedForm(undefined)
@@ -383,30 +282,8 @@ export function App() {
     fail('')
     enter(target)
   }
-  function submit(d: Draft) {
-    try {
-      const q = guidedProject(
-        d,
-        en,
-        entry === 'edit' || entry === 'append' ? (p ?? undefined) : undefined,
-        entry === 'edit' ? s : undefined,
-      )
-      if (entry === 'recovered') q.name = t('ร่างที่กู้คืน · ', 'Recovered · ') + q.name.slice(0, 230)
-      if (entry === 'example') {
-        q.name = t('ตัวอย่าง · ', 'Example · ') + q.name.slice(0, 240)
-        q.scenarios[0].sourceType = 'synthetic'
-        q.scenarios[0].source = q.scenarios[0].source.replace(
-          ' · ',
-          t(' · ข้อมูลตัวอย่าง · ', ' · Sample data · '),
-        )
-      }
-      open(projectSchema.parse(q), true)
-      window.scrollTo(0, 0)
-    } catch (err) {
-      fail(err instanceof Error ? err.message.slice(0, 300) : t('โปรดตรวจข้อมูล', 'Check your inputs'))
-    }
-  }
-  const loadExample = () => (conflict ? setConflict('prompt') : open(examples(en), true))
+  const loadExample = () =>
+    conflict ? setConflict('prompt') : open(examples(en), true, undefined, 'example')
   const languageButton = (
     <button
       data-testid="language"
@@ -417,10 +294,19 @@ export function App() {
       <ChevronDown size={13} />
     </button>
   )
-  const storageWarning = saveError && (
+  const storageWarning = session.saveError && (
     <Warning>
       {t('ไม่สามารถบันทึกในเบราว์เซอร์ โปรดสำรอง JSON', 'Browser storage unavailable. Back up JSON.')}
     </Warning>
+  )
+  const undoNotice = deleted && (
+    <UndoNotice
+      kind={deleted.kind}
+      en={en}
+      undo={session.undo}
+      busy={session.undoing}
+      dismiss={session.dismissUndo}
+    />
   )
   const projectDialog = modal === 'projects' && (
     <Projects
@@ -428,6 +314,8 @@ export function App() {
       en={en}
       close={close}
       open={open}
+      demo={loadExample}
+      remove={session.remove}
       openStored={(q) => open(q, false, undefined, 'stored')}
       initial={initial}
       guided={() => begin('new')}
@@ -446,86 +334,28 @@ export function App() {
       {!entry && output && <span>{output.runId}</span>}
     </footer>
   )
-  if (entry) {
-    const example = entry === 'example'
+  if (entry)
     return (
       <>
-        <header className="top welcome-top guide-head">
-          <div className="brand">
-            <Brand />
-          </div>
-          <div className="row tools">
-            {entry === 'new' && (
-              <button className="outline" onClick={() => begin('example')}>
-                <FlaskConical />
-                {t('ลองตัวอย่าง', 'Example')}
-              </button>
-            )}
-            {example && (
-              <button className="outline" onClick={() => requestExit('own')}>
-                {t('กรอกเอง', 'My inputs')}
-              </button>
-            )}
-            {languageButton}
-          </div>
-        </header>
-        <main className="guide-window">
-          {storageWarning}
-          {entry === 'recovered' && (
-            <Warning>
-              {t(
-                'โครงการเดิมเปลี่ยนไปหรือเปิดไม่ได้ ระบบกู้ร่างไว้ให้แล้ว เมื่อกดดูผลจะบันทึกเป็นโครงการแยก',
-                'The original project changed or could not be opened. Your draft was recovered. Running it will save a separate project.',
-              )}
-            </Warning>
-          )}
-          {example && (
-            <strong className="sample-active">
-              {t(
-                'ข้อมูลตัวอย่าง · บันทึกเป็นโครงการตัวอย่างแยกต่างหาก',
-                'Sample data · Saved as a separate example project',
-              )}
-            </strong>
-          )}
-          <Wizard
-            key={entry}
-            ref={wizard}
-            resume={resumedForm ?? (entry === 'new' ? held : undefined)}
-            en={en}
-            busy={!!busy}
-            error={error}
-            submit={submit}
-            initial={
-              entry === 'edit' && draft
-                ? draft
-                : { ...(example ? sample : fresh), gate: t('ประตู A', 'Gate A') }
-            }
-            cancel={() => requestExit('cancel')}
-            dismissDialog={discard ? () => setDiscard(undefined) : modal ? close : undefined}
-            review={entry === 'edit'}
-            switchToAdvanced={entry === 'new' ? () => requestExit('manual') : undefined}
-          />
-        </main>
-        {discard && (
-          <Dialog title={t('ทิ้งร่างที่กรอกไว้ไหม', 'Discard this draft?')} close={() => setDiscard(undefined)}>
-            <p>
-              {t(
-                'ข้อมูลที่แก้ในแบบกรอกนี้ยังไม่ได้บันทึก หากทิ้งร่างจะนำกลับมาไม่ได้',
-                'Your changes to this form have not been saved. Discarding the draft cannot be undone.',
-              )}
-            </p>
-            <div className="actions">
-              <button className="primary" onClick={() => setDiscard(undefined)}>
-                {t('กรอกต่อ', 'Keep editing')}
-              </button>
-              <button onClick={() => leaveWizard(discard)}>{t('ทิ้งร่าง', 'Discard draft')}</button>
-            </div>
-          </Dialog>
-        )}
+        <GuidedEntry
+          entry={entry}
+          wizard={wizard}
+          resume={resumedForm ?? (entry === 'new' ? held : undefined)}
+          draft={draft}
+          en={en}
+          p={p}
+          s={s}
+          busy={!!busy}
+          warning={storageWarning}
+          languageButton={languageButton}
+          onRun={(q, origin) => open(q, true, undefined, origin)}
+          onLeave={leaveWizard}
+          onExample={() => begin('example')}
+          dismissDialog={modal ? close : undefined}
+        />
         {projectDialog}
       </>
     )
-  }
   if (!p)
     return (
       <>
@@ -537,12 +367,14 @@ export function App() {
         </header>
         <main className="welcome-main">
           {storageWarning}
+          {undoNotice}
           <Welcome
             en={en}
+            hasDraft={!!held}
             create={() => begin('new')}
             load={() => projects()}
             demo={loadExample}
-            latest={latest && { name: latest.name, resume: continueProject }}
+            latest={latest && { name: latest.name, resume: session.continueProject }}
           />
           {footer}
         </main>
@@ -554,6 +386,7 @@ export function App() {
   const valid = projectSchema.safeParse(project).success,
     issue = s && !valid && view !== 'quick' ? validation(s, en) : ''
   function update(a: Scenario, b = project) {
+    if (a === s && b === project) return a
     clear()
     if (
       a.guide &&
@@ -564,7 +397,7 @@ export function App() {
       a = { ...a, guide: undefined }
     }
     if (lastValid.current && scenarioSchema.safeParse(a).success) a = refreshTrial(lastValid.current, a)
-    setProject(snapshot(b, a))
+    session.setProject(snapshot(b, a))
     return a
   }
   function add(a: Scenario) {
@@ -657,12 +490,6 @@ export function App() {
       field?.scrollIntoView({ block: target ? 'center' : 'start' })
     })
   }
-  const nav = {
-    des: [<Activity />, t('จำลองแถวคอย', 'Simulation')],
-    compare: [<Columns2 />, t('เปรียบเทียบ', 'Compare')],
-    report: [<FileText />, t('รายงาน', 'Reports')],
-    quick: [<BookOpen />, t('ทฤษฎี', 'Theory')],
-  } as const
   const title = {
     des: t('แถวคอยหน้าไม้กั้น', 'Gate queue'),
     compare: t('เปรียบเทียบทางเลือก', 'Compare alternatives'),
@@ -711,46 +538,17 @@ export function App() {
       : undefined)
   return (
     <>
-      <header className="top">
-        <button className="brand" onClick={() => projects()}>
-          <Brand />
-        </button>
-        <nav>
-          {(Object.keys(nav) as View[]).map((v) => (
-            <button
-              key={v}
-              data-testid={'nav-' + v}
-              title={v === 'quick' ? t('ทฤษฎีใช้ข้อมูลแยกจากการจำลอง', 'Theory uses separate inputs') : undefined}
-              disabled={!s || !valid || !!busy || experiment.pending || (v === 'report' && full && !!preview)}
-              aria-current={view === v ? 'page' : undefined}
-              onClick={() => navigate(v)}
-            >
-              {nav[v][0]}
-              {nav[v][1]}
-            </button>
-          ))}
-        </nav>
-        <div className="row tools">
-          <button
-            title={t('โครงการ', 'Projects')}
-            aria-label={t('โครงการ', 'Projects')}
-            data-testid="projects"
-            onClick={() => projects()}
-          >
-            <FolderOpen />
-          </button>
-          <button
-            title={t('บันทึก', 'Save')}
-            aria-label={t('บันทึก', 'Save')}
-            data-testid="save"
-            disabled={!valid || !!preview}
-            onClick={() => saveProject(project, true)}
-          >
-            <Save />
-          </button>
-          {languageButton}
-        </div>
-      </header>
+      <WorkspaceHeader
+        en={en}
+        view={view}
+        navigate={navigate}
+        projects={projects}
+        disabled={!s || !valid || !!busy || experiment.pending}
+        blockReport={full && !!preview}
+        save={valid && !preview ? () => session.saveProject(project, true) : undefined}
+      >
+        {languageButton}
+      </WorkspaceHeader>
       <main className={simple ? 'guided-results' : undefined}>
         {notice && (
           <div role="status" className="toast">
@@ -758,6 +556,7 @@ export function App() {
           </div>
         )}
         {storageWarning}
+        {undoNotice}
         {conflict && (
           <div role="alert" className="notice warn spread wrap">
             {t(
@@ -965,7 +764,7 @@ export function App() {
               </div>
             </section>
             {s.sourceType === 'synthetic' && (
-              <DemoNotice s={s} resume={!!held} en={en} create={() => begin('new')} />
+              <DemoNotice s={s} temporary={!!example} resume={!!held} en={en} create={() => begin('new')} />
             )}
             {full && (
               <Warning>

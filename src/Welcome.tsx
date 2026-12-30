@@ -1,33 +1,19 @@
 import { ArrowRight, FolderOpen, HardDrive, History, Info, Plus } from 'lucide-react'
-import { engineVersion, type Scenario } from './domain'
+import type { Scenario } from './domain'
 import { usesGateTemplate } from './scenarioLabel'
 import { translate } from './ui'
 import gate from './gate-example.svg'
 import './welcome.css'
 
-export function Brand() {
-  return (
-    <>
-      <span className="brand-mark" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
-      <strong>
-        Queueing Analyzer<sup>{engineVersion}</sup>
-      </strong>
-    </>
-  )
-}
-
 interface WelcomeProps {
   en: boolean
+  hasDraft: boolean
   create: () => void
   load: () => void
   demo: () => void
   latest?: { name: string; resume: () => void }
 }
-export function Welcome({ en, create, load, demo, latest }: WelcomeProps) {
+export function Welcome({ en, hasDraft, create, load, demo, latest }: WelcomeProps) {
   const t = translate(en)
   const resumeLabel = t('ทำงานต่อจากครั้งก่อน', 'Resume last project')
   return (
@@ -60,8 +46,8 @@ export function Welcome({ en, create, load, demo, latest }: WelcomeProps) {
         )}
         <div className={latest ? 'welcome-other' : undefined}>
           <button className={latest ? 'outline' : 'primary'} data-testid="new-project" onClick={create}>
-            <Plus />
-            {t('เริ่มโครงการใหม่', 'New project')}
+            {hasDraft ? <History /> : <Plus />}
+            {hasDraft ? t('กลับไปข้อมูลของฉัน', 'Back to my inputs') : t('เริ่มโครงการใหม่', 'New project')}
           </button>
           <button className="outline" data-testid="projects" onClick={load}>
             <FolderOpen />
@@ -101,7 +87,8 @@ export function DemoNotice({
   en,
   create,
   resume,
-}: Pick<WelcomeProps, 'en' | 'create'> & { s: Scenario; resume?: boolean }) {
+  temporary,
+}: Pick<WelcomeProps, 'en' | 'create'> & { s: Scenario; resume?: boolean; temporary: boolean }) {
   const t = translate(en)
   const gateExample = usesGateTemplate(s) && s.mode === 'des'
   return (
@@ -109,6 +96,14 @@ export function DemoNotice({
       <Info aria-hidden="true" />
       <div>
         <strong>{t('ข้อมูลตัวอย่าง', 'Sample data')}</strong> {t('ใช้สาธิตเท่านั้น', 'For demonstration only.')}
+        {temporary && (
+          <div>
+            {t(
+              'ตัวอย่างนี้จะบันทึกแยกเมื่อแก้ข้อมูลหรือกดบันทึก',
+              'This example is saved separately when you edit it or choose Save.',
+            )}
+          </div>
+        )}
         {gateExample && (
           <div>
             {t(

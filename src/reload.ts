@@ -1,4 +1,7 @@
+import { useEffect, useEffectEvent } from 'react'
+import { restore } from './store'
 import { z } from 'zod'
+import { projectSchema, type Project } from './domain'
 import type { WizardProgress } from './guided/Wizard'
 
 // Temporary form data belongs to this tab only. It must never be imported as a saved project.
@@ -27,10 +30,12 @@ const progress = z.object({
   page: z.int().min(0).max(4),
   highest: z.int().min(0).max(4),
   editing: z.boolean(),
+  initialGate: z.string().optional(),
 }) satisfies z.ZodType<WizardProgress>
 
 const tabState = z.object({
   projectId: z.string().optional(),
+  example: projectSchema.optional(),
   activeId: z.string().optional(),
   revision: z.number().optional(),
   view: z.enum(['des', 'quick', 'compare', 'report']),
@@ -51,7 +56,7 @@ const key = 'qa2.reload.v1'
 
 export function saveTab(state: TabState) {
   try {
-    if (state.projectId || state.form) sessionStorage.setItem(key, JSON.stringify(state))
+    if (state.projectId || state.form || state.held) sessionStorage.setItem(key, JSON.stringify(state))
     else sessionStorage.removeItem(key)
   } catch {
     // Storage can be blocked or full. The last confirmed project remains in IndexedDB.
@@ -71,4 +76,66 @@ export function takeReload(): TabState | undefined {
   } catch {
     // A damaged or unavailable tab state falls back to the normal welcome screen.
   }
+}
+
+interface Reload {
+  project?: Project
+  previous?: TabState
+  temporary: boolean
+  form?: TabState['form']
+  held?: WizardProgress
+  failed: boolean
+}
+
+async function loadTab(): Promise<Reload> {
+  const previous = takeReload()
+  let failed = false
+  const saved = await restore(previous?.projectId).catch(() => {
+    failed = true
+    return undefined
+  })
+  // A save that finished during pagehide takes precedence over the temporary example.
+  const temporary =
+    !!previous?.example &&
+    previous.example.projectId === previous.projectId &&
+    previous.projectId !== saved?.projectId
+  const project = temporary ? previous.example : saved
+  const same = project && project.projectId === previous?.projectId
+  let form = previous?.form
+  if (form && (form.entry === 'edit' || form.entry === 'append')) {
+    // Recover a draft separately if the project changed in another tab.
+    if (
+      !same ||
+      project.revision !== previous.revision ||
+      (previous.activeId && !project.scenarios.some((s) => s.id === previous.activeId))
+    )
+      form = { ...form, entry: 'recovered' }
+  }
+  return { project, previous: same ? previous : undefined, temporary, form, held: previous?.held, failed }
+}
+
+export function useTabReload(
+  snapshot: () => TabState | undefined,
+  ready: (tab: Reload) => void,
+  stop: () => void,
+) {
+  const saveOnLeave = useEffectEvent(() => {
+    const state = snapshot()
+    if (state) saveTab(state)
+  })
+  const apply = useEffectEvent(ready)
+  const cleanup = useEffectEvent(stop)
+  useEffect(() => {
+    let live = true
+    const leave = () => saveOnLeave()
+    window.addEventListener('pagehide', leave)
+    loadTab().then((tab) => {
+      if (live) apply(tab)
+    })
+    return () => {
+      live = false
+      window.removeEventListener('pagehide', leave)
+      cleanup()
+    }
+  }, [])
 }

@@ -35,7 +35,7 @@
   opacity: 1;
 }
 .guided-entry .primary {
-  background: #155d4b;
+  background: var(--primary);
   color: #fff;
   padding: 12px 26px;
   min-height: 49px;
@@ -108,7 +108,7 @@
   justify-content: flex-start;
   align-items: flex-start;
   gap: 14px;
-  color: #53665e;
+  color: var(--label);
   border-radius: 0;
   font-weight: 520;
 }
@@ -151,7 +151,7 @@
   height: 32px;
   flex: none;
   border: 1px solid #c7d0c8;
-  background: #fffefa;
+  background: var(--paper);
   position: relative;
   z-index: 1;
 }
@@ -176,7 +176,7 @@
 }
 .guided-entry .panel {
   background: var(--paper);
-  border: 1px solid #e1e3d9;
+  border: 1px solid var(--panel-border);
   border-radius: 18px;
   box-shadow:
     0 5px 16px #233f3310,
@@ -193,7 +193,7 @@
   gap: 22px;
 }
 .guided-entry .eyebrow {
-  color: #80602b;
+  color: var(--gold-text);
   font-weight: 640;
   font-size: 15px;
   letter-spacing: 0.01em;
@@ -205,7 +205,7 @@
   gap: 4px;
 }
 .guided-entry .track i {
-  background: #e6e6dd;
+  background: var(--panel-border);
   border-radius: 4px;
   flex: 1;
   height: 5px;
@@ -259,7 +259,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #fbfbf7;
+  background: var(--field-bg);
   min-height: 50px;
   width: 100%;
   padding: 0 14px;
@@ -331,7 +331,7 @@
   height: 17px;
 }
 .guided-entry .entry-actions {
-  border-top: 1px solid #e5e6de;
+  border-top: 1px solid var(--panel-border);
   padding: 19px var(--pad);
 }
 .guided-entry .entry-actions .primary {
@@ -353,9 +353,9 @@
   min-width: 0;
   cursor: pointer;
   font-weight: 520;
-  border: 1px solid #d8ded4;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fffefa;
+  background: var(--paper);
 }
 .guided-entry fieldset label:hover {
   border-color: #8da598;
@@ -374,7 +374,7 @@
   outline-offset: 3px;
 }
 .guided-entry fieldset label.selected {
-  background: #eaf3ed;
+  background: var(--notice-bg);
   color: var(--green);
   border-color: var(--green);
   font-weight: 670;
@@ -428,7 +428,7 @@
 }
 .guided-entry .entry-note {
   color: #285444;
-  background: #edf4ed;
+  background: var(--notice-bg);
   border-radius: 10px;
   font-size: 15px;
   padding: 14px 17px;
@@ -450,7 +450,7 @@
 }
 .guided-entry .disclosure {
   margin: 0;
-  border-top: 1px solid #e4e6de;
+  border-top: 1px solid var(--panel-border);
   font-size: 15px;
 }
 .guided-entry summary {
@@ -478,7 +478,7 @@
   text-align: left;
   font-weight: 550;
   border-radius: 0;
-  border-top: 1px solid #e5e7df;
+  border-top: 1px solid var(--panel-border);
   padding: 12px 5px;
 }
 .guided-entry .review button:first-child {
@@ -525,7 +525,7 @@
     padding-block: 9px;
   }
 }
-@media (max-width: 990px) {
+@media (max-width: 980px) {
   .guided-entry {
     column-gap: 28px;
     grid-template-columns: 235px minmax(0, 1fr);

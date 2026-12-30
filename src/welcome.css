@@ -96,7 +96,7 @@
   display: block;
   width: 100%;
   height: auto;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .welcome-demo > div {
   padding: clamp(20px, 2.1vw, 32px);
@@ -137,7 +137,7 @@
   font-size: 14px;
 }
 .demo-notice > svg {
-  color: #826025;
+  color: var(--gold-text);
 }
 .demo-notice strong {
   margin-right: 6px;
@@ -233,7 +233,7 @@
     margin: 6px 0;
   }
 }
-@media (max-width: 370px), (min-width: 761px) and (max-width: 900px) {
+@media (max-width: 380px), (min-width: 761px) and (max-width: 900px) {
   .welcome-other button {
     font-size: 14px;
     gap: 4px;
@@ -249,7 +249,7 @@
     flex-direction: column-reverse;
   }
   .welcome-demo img {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--border);
     border-bottom: 0;
   }
 }

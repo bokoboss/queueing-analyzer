@@ -27,14 +27,76 @@ const database = () =>
       db.createObjectStore('prefs')
     },
   })
-// The expected revision is the last one this tab actually read or committed.
-// Two tabs can both propose r+1. Compare the base, not the proposed number.
-async function persist(project: Project, expected: number | undefined) {
+
+// Older databases remember only 'last'. Keep the order of previous saves when it changes.
+function history(raw: string | undefined, last?: string) {
+  let ids: string[] = []
+  if (raw) {
+    try {
+      const value: unknown = JSON.parse(raw)
+      if (Array.isArray(value)) ids = value.filter((id) => typeof id === 'string')
+    } catch {
+      // A damaged preference must not block saving a valid project.
+    }
+  }
+  return last ? [last, ...ids.filter((id) => id !== last)] : ids
+}
+
+export interface DeletedProject {
+  project: Project
+  position: number
+  last?: Project
+}
+
+export async function deleteProject(target: Project): Promise<DeletedProject | undefined> {
   const db = await database()
   try {
     const tx = db.transaction(['projects', 'prefs'], 'readwrite')
     const projects = tx.objectStore('projects')
-    const current = await projects.get(project.projectId)
+    const prefs = tx.objectStore('prefs')
+    const [project, current, raw, keys] = await Promise.all([
+      projects.get(target.projectId),
+      prefs.get('last'),
+      prefs.get('history'),
+      projects.getAllKeys(),
+    ])
+    if (!project || project.revision !== target.revision) {
+      await tx.done
+      return
+    }
+    // Append legacy projects without a recorded order and discard any stale preferences.
+    const existing = new Set(keys)
+    const ids = [...new Set([...history(raw, current), ...keys])].filter((id) => existing.has(id))
+    const position = ids.indexOf(target.projectId)
+    ids.splice(position, 1)
+    await projects.delete(target.projectId)
+    const last = ids.length ? await projects.get(ids[0]) : undefined
+    await Promise.all([
+      prefs.put(JSON.stringify(ids), 'history'),
+      last ? prefs.put(last.projectId, 'last') : prefs.delete('last'),
+      tx.done,
+    ])
+    return { project, position, last }
+  } finally {
+    db.close()
+  }
+}
+
+export async function undoDeleteProject(deletion: DeletedProject) {
+  // Advance the revision so a tab left open before deletion still has to resolve a conflict.
+  const q = { ...deletion.project, revision: deletion.project.revision + 1 }
+  return (await persist(q, undefined, deletion)) ? q : undefined
+}
+
+// The expected revision is the last one this tab actually read or committed.
+// Two tabs can both propose r+1. Compare the base, not the proposed number.
+async function persist(project: Project, expected: number | undefined, undo?: DeletedProject) {
+  const db = await database()
+  try {
+    const tx = db.transaction(['projects', 'prefs'], 'readwrite')
+    const projects = tx.objectStore('projects')
+    const prefs = tx.objectStore('prefs')
+    const [current, last] = await Promise.all([projects.get(project.projectId), prefs.get('last')])
     if (current?.revision !== expected || (current && project.revision < current.revision)) {
       await tx.done
       return false
@@ -42,11 +104,23 @@ async function persist(project: Project, expected: number | undefined) {
     // An explicit Save after browsing scenarios can remember the selection only.
     const value =
       current?.revision === project.revision ? { ...current, activeId: project.activeId } : project
-    await Promise.all([
-      projects.put(value, project.projectId),
-      tx.objectStore('prefs').put(project.projectId, 'last'),
-      tx.done,
-    ])
+    if (last !== project.projectId) {
+      const ids = history(await prefs.get('history'), last).filter((id) => id !== project.projectId)
+      let position = undo?.position ?? 0
+      if (undo && position === 0 && last) {
+        // Keep a more recent save from another tab ahead of the restored project.
+        const latest = await projects.get(last)
+        if (
+          last !== undo.last?.projectId ||
+          latest?.revision !== undo.last.revision ||
+          latest?.activeId !== undo.last.activeId
+        )
+          position = 1
+      }
+      ids.splice(position, 0, project.projectId)
+      await Promise.all([prefs.put(JSON.stringify(ids), 'history'), prefs.put(ids[0], 'last')])
+    }
+    await Promise.all([projects.put(value, project.projectId), tx.done])
     return true
   } finally {
     db.close()
