@@ -265,6 +265,7 @@ test('Refreshing a guided draft preserves its step without saving it over an exi
   await page.getByRole('button', { name: 'ย้อนกลับ' }).click()
   await expect(page.getByLabel('ชื่อจุดที่ตรวจ')).toHaveValue('ทางออก B')
   await page.getByRole('button', { name: 'ยกเลิก' }).click()
+  await page.getByRole('button', { name: 'ทิ้งร่าง', exact: true }).click()
   await page.reload()
   await expect(page.getByTestId('resume-project')).toContainText('โครงการตัวอย่าง')
   await page.getByTestId('resume-project').click()

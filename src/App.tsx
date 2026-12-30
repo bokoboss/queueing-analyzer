@@ -33,10 +33,10 @@ import {
   type ComparisonRow,
   type Criterion,
 } from './domain'
-import { restore, persist, getPreference, setPreference } from './store'
+import { restore, projectWriter, getPreference, setPreference } from './store'
 import { saveTab, takeReload, type TabState } from './reload'
-import { translate, Warning } from './ui'
-import { Projects } from './Projects'
+import { Dialog, translate, Warning } from './ui'
+import { ProjectConflict, Projects } from './Projects'
 import { Brand, DemoNotice, Welcome } from './Welcome'
 import { scenarioLabel, usesGateTemplate } from './scenarioLabel'
 import { Advanced, Inputs, DemandImport, Metadata, validation } from './Inputs'
@@ -49,7 +49,8 @@ import type { Format, ReportContext } from './report'
 import type { Job } from './worker'
 import { startJob } from './workerClient'
 import type { Grid } from './design'
-import { Wizard, type WizardProgress } from './guided/Wizard'
+import { Wizard, type WizardProgress, type WizardStatus } from './guided/Wizard'
+import { syncSteps } from './guided/history'
 import { fresh, sample, type Draft } from './guided/model'
 import { guidedDraft, guidedProject, arrivalDescription, gateLabel } from './guidedScenario'
 import { TrialActions, useExperiments } from './Experiments'
@@ -58,6 +59,7 @@ import { isFull, previewProject, refreshTrial } from './guided/alternatives'
 type View = TabState['view']
 type Modal = 'projects' | 'advanced' | 'sampling' | 'import' | 'meta' | 'details' | 'export' | ''
 type Entry = NonNullable<TabState['form']>['entry']
+type Exit = 'cancel' | 'manual' | 'own'
 function comparisonJob(project: Project, base: Scenario, grid?: Grid): Job {
   return {
     type: 'compare',
@@ -99,9 +101,12 @@ export function App() {
   const failure = useRef<HTMLDivElement>(null)
   const lastValid = useRef<Scenario | undefined>(undefined)
   const restored = useRef<Project | undefined>(undefined)
+  const writer = useRef<ReturnType<typeof projectWriter> | undefined>(undefined)
+  const [conflict, setConflict] = useState<'prompt' | 'paused'>()
   const s = p?.scenarios.find((x) => x.id === p.activeId)
   const [entry, enter] = useState<Entry>()
-  const wizard = useRef<WizardProgress>(null)
+  const wizard = useRef<WizardStatus>(null)
+  const [discard, setDiscard] = useState<Exit>()
   const [resumedForm, setResumedForm] = useState<WizardProgress>()
   // A draft never becomes part of the example project.
   const [held, hold] = useState<WizardProgress>()
@@ -168,7 +173,17 @@ export function App() {
     popup('')
     setInitial('')
   }
-  function open(q: Project, auto = false, target?: View) {
+  function open(
+    q: Project,
+    auto = false,
+    target?: View,
+    origin: 'change' | 'stored' | 'selection' = 'change',
+  ) {
+    if (origin === 'stored' || q.projectId !== p?.projectId) {
+      writer.current = projectWriter(origin === 'stored' ? q.revision : undefined)
+      setConflict(undefined)
+    }
+    if (origin !== 'change') restored.current = q
     if (entry !== 'example' && q.projectId !== p?.projectId) hold(undefined)
     clear()
     close()
@@ -191,7 +206,14 @@ export function App() {
       compute(active)
   }
   function resume(q: Project, previous?: TabState) {
-    open(q, previous?.calculated || q.scenarios.every((x) => x.sourceType === 'synthetic'), previous?.view)
+    const activeId = previous?.activeId
+    if (activeId && q.scenarios.some((a) => a.id === activeId)) q = { ...q, activeId }
+    open(
+      q,
+      previous?.calculated || q.scenarios.every((x) => x.sourceType === 'synthetic'),
+      previous?.view,
+      'stored',
+    )
     setManual(previous?.manual ?? false)
     window.scrollTo(0, 0)
   }
@@ -239,17 +261,17 @@ export function App() {
         if (!live) return
         const sameProject = q && q.projectId === previous?.projectId
         if (sameProject) {
-          restored.current = q
           resume(q, previous)
         } else showWelcome(q)
         const form = previous?.form
-        if (
-          form &&
-          (form.entry === 'new' ||
-            form.entry === 'example' ||
-            (sameProject && q.activeId === previous.activeId && q.revision === previous.revision))
-        ) {
-          enter(form.entry)
+        if (form) {
+          // Never attach a draft to inputs changed in another tab, or lose it on reload.
+          const linked = form.entry === 'edit' || form.entry === 'append'
+          const compatible =
+            sameProject &&
+            q.revision === previous.revision &&
+            (!previous.activeId || q.scenarios.some((a) => a.id === previous.activeId))
+          enter(linked && !compatible ? 'recovered' : form.entry)
           setResumedForm(form.progress)
         }
         if (previous?.held) hold(previous.held)
@@ -264,32 +286,58 @@ export function App() {
     document.documentElement.lang = en ? 'en' : 'th'
     setPreference('qa2.lang', en ? 'en' : 'th')
   }, [en])
+  async function saveProject(q: Project, manualSave = false) {
+    const write = writer.current
+    if (!write) return
+    if (conflict) {
+      if (manualSave) setConflict('prompt')
+      return
+    }
+    try {
+      const saved = await write(q)
+      if (write !== writer.current) return
+      saveFail(false)
+      if (!saved) {
+        note('')
+        setConflict('prompt')
+      } else if (manualSave) note(t('บันทึกในเครื่องแล้ว', 'Saved locally'))
+    } catch {
+      if (write === writer.current) saveFail(true)
+    }
+  }
+  useEffect(() => {
+    if (!conflict) return
+    const protect = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', protect)
+    return () => window.removeEventListener('beforeunload', protect)
+  }, [conflict])
   useEffect(() => {
     if (!p || !projectSchema.safeParse(p).success) return
     lastValid.current = s
-    // A reload is a read. Do not overwrite another tab's last save or change the resume button.
+    // Opening saved data and browsing scenarios are reads, not edits.
     if (restored.current === p) {
       restored.current = undefined
       return
     }
-    persist(p)
-      .then(() => saveFail(false))
-      .catch(() => saveFail(true))
+    void saveProject(p)
   }, [p])
   useEffect(() => {
     if (!notice) return
     const id = setTimeout(() => note(''), 4000)
     return () => clearTimeout(id)
   }, [notice])
+  const inWizard = !!entry
   useEffect(() => {
-    if (!entry || modal) return
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') leaveWizard()
-    }
-    window.addEventListener('keydown', escape)
-    return () => window.removeEventListener('keydown', escape)
-  }, [entry, modal, held])
-  function leaveWizard() {
+    if (inWizard) return () => syncSteps(0)
+  }, [inWizard])
+  function requestExit(target: Exit) {
+    if (wizard.current?.changed) setDiscard(target)
+    else leaveWizard(target)
+  }
+  function leaveWizard(target: Exit) {
+    setDiscard(undefined)
+    if (target === 'manual') return projects('new')
+    if (target === 'own') return begin('new')
     setResumedForm(undefined)
     const back = entry === 'example' && held
     enter(back ? 'new' : undefined)
@@ -304,10 +352,12 @@ export function App() {
       </main>
     )
   function projects(action = '') {
+    if (conflict) return setConflict('prompt')
     setInitial(action)
     popup('projects')
   }
   function begin(target: Entry) {
+    if (conflict) return setConflict('prompt')
     setResumedForm(undefined)
     if (target === 'example') hold(wizard.current ?? undefined)
     close()
@@ -323,6 +373,7 @@ export function App() {
         entry === 'edit' || entry === 'append' ? (p ?? undefined) : undefined,
         entry === 'edit' ? s : undefined,
       )
+      if (entry === 'recovered') q.name = t('ร่างที่กู้คืน · ', 'Recovered · ') + q.name.slice(0, 230)
       if (entry === 'example') {
         q.name = t('ตัวอย่าง · ', 'Example · ') + q.name.slice(0, 240)
         q.scenarios[0].sourceType = 'synthetic'
@@ -337,7 +388,7 @@ export function App() {
       fail(err instanceof Error ? err.message.slice(0, 300) : t('โปรดตรวจข้อมูล', 'Check your inputs'))
     }
   }
-  const loadExample = () => open(examples(en), true)
+  const loadExample = () => (conflict ? setConflict('prompt') : open(examples(en), true))
   const languageButton = (
     <button
       data-testid="language"
@@ -354,7 +405,15 @@ export function App() {
     </Warning>
   )
   const projectDialog = modal === 'projects' && (
-    <Projects p={p} en={en} close={close} open={open} initial={initial} guided={() => begin('new')} />
+    <Projects
+      p={p}
+      en={en}
+      close={close}
+      open={open}
+      openStored={(q) => open(q, false, undefined, 'stored')}
+      initial={initial}
+      guided={() => begin('new')}
+    />
   )
   const footer = (
     <footer>
@@ -385,7 +444,7 @@ export function App() {
               </button>
             )}
             {example && (
-              <button className="outline" onClick={() => begin('new')}>
+              <button className="outline" onClick={() => requestExit('own')}>
                 {t('กรอกเอง', 'My inputs')}
               </button>
             )}
@@ -394,6 +453,14 @@ export function App() {
         </header>
         <main className="guide-window">
           {storageWarning}
+          {entry === 'recovered' && (
+            <Warning>
+              {t(
+                'โครงการเดิมเปลี่ยนไปหรือเปิดไม่ได้ ระบบกู้ร่างไว้ให้แล้ว เมื่อกดดูผลจะบันทึกเป็นโครงการแยก',
+                'The original project changed or could not be opened. Your draft was recovered. Running it will save a separate project.',
+              )}
+            </Warning>
+          )}
           {example && (
             <strong className="sample-active">
               {t(
@@ -415,11 +482,28 @@ export function App() {
                 ? draft
                 : { ...(example ? sample : fresh), gate: t('ประตู A', 'Gate A') }
             }
-            cancel={leaveWizard}
+            cancel={() => requestExit('cancel')}
+            dismissDialog={discard ? () => setDiscard(undefined) : modal ? close : undefined}
             review={entry === 'edit'}
-            switchToAdvanced={entry === 'new' ? () => projects('new') : undefined}
+            switchToAdvanced={entry === 'new' ? () => requestExit('manual') : undefined}
           />
         </main>
+        {discard && (
+          <Dialog title={t('ทิ้งร่างที่กรอกไว้ไหม', 'Discard this draft?')} close={() => setDiscard(undefined)}>
+            <p>
+              {t(
+                'ข้อมูลที่แก้ในแบบกรอกนี้ยังไม่ได้บันทึก หากทิ้งร่างจะนำกลับมาไม่ได้',
+                'Your changes to this form have not been saved. Discarding the draft cannot be undone.',
+              )}
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={() => setDiscard(undefined)}>
+                {t('กรอกต่อ', 'Keep editing')}
+              </button>
+              <button onClick={() => leaveWizard(discard)}>{t('ทิ้งร่าง', 'Discard draft')}</button>
+            </div>
+          </Dialog>
+        )}
         {projectDialog}
       </>
     )
@@ -582,10 +666,6 @@ export function App() {
     : run && s && run.scenarioId === s.id
       ? { ...scope, run, project, comparison: rows, en }
       : undefined
-  const save = () =>
-    persist(project)
-      .then(() => note(t('บันทึกในเครื่องแล้ว', 'Saved locally')))
-      .catch(() => saveFail(true))
   const detailsCtx =
     context ??
     (comparison
@@ -638,7 +718,7 @@ export function App() {
             aria-label={t('บันทึก', 'Save')}
             data-testid="save"
             disabled={!valid || !!preview}
-            onClick={save}
+            onClick={() => saveProject(project, true)}
           >
             <Save />
           </button>
@@ -652,6 +732,23 @@ export function App() {
           </div>
         )}
         {storageWarning}
+        {conflict && (
+          <div role="alert" className="notice warn spread wrap">
+            {t(
+              'ยังไม่ได้บันทึกงานในแท็บนี้ มีการแก้โครงการในอีกแท็บ',
+              'Unsaved changes. Another tab changed this project.',
+            )}
+            <button onClick={() => setConflict('prompt')}>{t('เลือกวิธีบันทึก', 'Resolve conflict')}</button>
+          </div>
+        )}
+        {conflict === 'prompt' && (
+          <ProjectConflict
+            project={project}
+            en={en}
+            close={() => setConflict('paused')}
+            openStored={resume}
+          />
+        )}
         {s && !valid && (
           <div className="notice warn spread wrap input-issue" role="status">
             <span>
@@ -727,7 +824,7 @@ export function App() {
                     value={s.id}
                     disabled={!valid || !!busy}
                     onChange={(e) => {
-                      open({ ...project, activeId: e.target.value }, true, view)
+                      open({ ...project, activeId: e.target.value }, true, view, 'selection')
                     }}
                   >
                     {p.scenarios.map((x) => (

@@ -10,16 +10,87 @@ import {
   type Project,
   type Scenario,
 } from './domain'
-import { getPreference, jsonBackup, recent } from './store'
+import { getPreference, jsonBackup, projectWriter, recent, restore } from './store'
 import { scenarioLabel } from './scenarioLabel'
 import { Dialog, Field, Warning, translate } from './ui'
 import { isFull } from './guided/alternatives'
+
+export function ProjectConflict({
+  project,
+  en,
+  openStored,
+  close,
+}: {
+  project: Project
+  en: boolean
+  openStored: (p: Project) => void
+  close: () => void
+}) {
+  const t = translate(en)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const valid = projectSchema.safeParse(project).success
+  async function resolve(copy: boolean) {
+    setBusy(true)
+    try {
+      if (copy) {
+        const name = project.name.slice(0, 246) + t(' (สำเนา)', ' (copy)')
+        const q = { ...project, name, projectId: crypto.randomUUID(), revision: 1 }
+        if (!(await projectWriter()(q))) throw Error('COPY_FAILED')
+        openStored(q)
+      } else {
+        const q = await restore(project.projectId)
+        if (!q || q.projectId !== project.projectId) throw Error('PROJECT_UNAVAILABLE')
+        openStored(q)
+      }
+    } catch {
+      setFailed(true)
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      title={t('โครงการถูกแก้ไขในอีกแท็บ', 'Project changed in another tab')}
+      close={() => !busy && close()}
+    >
+      <p>
+        <strong>{project.name}</strong>
+      </p>
+      <p>
+        {t(
+          'หยุดบันทึกอัตโนมัติแล้ว เก็บงานในแท็บนี้เป็นสำเนาเพื่อรักษาทั้งสองชุด หรือโหลดข้อมูลล่าสุดเพื่อทิ้งการแก้ไขในแท็บนี้',
+          'Autosave is paused. Save a copy to keep both versions, or load the latest version to discard your changes in this tab.',
+        )}
+      </p>
+      {!valid && (
+        <Warning>{t('กลับไปแก้ข้อมูลก่อนบันทึกสำเนา', 'Correct the inputs before saving a copy.')}</Warning>
+      )}
+      {failed && (
+        <Warning>
+          {t('เข้าถึงโครงการไม่ได้ ลองอีกครั้งหรือสำรอง JSON', 'Storage unavailable. Retry or back up JSON.')}
+        </Warning>
+      )}
+      <div className="actions">
+        <button className="primary" disabled={busy || !valid} onClick={() => resolve(true)}>
+          {t('บันทึกเป็นสำเนา', 'Save as copy')}
+        </button>
+        <button disabled={busy} onClick={() => resolve(false)}>
+          {t('โหลดข้อมูลล่าสุด', 'Load latest')}
+        </button>
+        <button disabled={busy || !valid} onClick={() => jsonBackup(project)}>
+          {t('สำรอง JSON', 'Back up JSON')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
 
 export function Projects({
   p,
   en,
   close,
   open,
+  openStored,
   guided,
   initial = '',
 }: {
@@ -27,6 +98,7 @@ export function Projects({
   en: boolean
   close: () => void
   open: (p: Project, run?: boolean) => void
+  openStored: (p: Project) => void
   guided: () => void
   initial?: string
 }) {
@@ -51,10 +123,10 @@ export function Projects({
   const retry = t(' เลือกไฟล์สำรอง JSON ของ Queueing Analyzer', ' Choose a Queueing Analyzer JSON backup.')
   const available = !!p && projectSchema.safeParse(p).success
   const full = !!p && isFull(p)
-  function load(v: unknown, imported = false) {
+  function load(v: unknown) {
     try {
       const pr = parseProject(v)
-      if (imported) pr.projectId = crypto.randomUUID()
+      pr.projectId = crypto.randomUUID()
       open(pr, false)
     } catch (e) {
       const issue = e instanceof ZodError ? e.issues[0] : undefined
@@ -62,6 +134,15 @@ export function Projects({
         message: t('เปิดโครงการนี้ไม่ได้', 'Cannot open this project.') + retained + retry,
         detail: issue && [issue.path.join('.'), issue.code].filter(Boolean).join(' · '),
       })
+    }
+  }
+  async function loadStored(projectId: string) {
+    try {
+      const q = await restore(projectId)
+      if (!q || q.projectId !== projectId) throw Error('PROJECT_UNAVAILABLE')
+      openStored(q)
+    } catch {
+      fail({ message: historyError })
     }
   }
   function submit() {
@@ -197,7 +278,7 @@ export function Projects({
                 if (!f) return
                 e.currentTarget.value = ''
                 try {
-                  load(JSON.parse(await f.text()), true)
+                  load(JSON.parse(await f.text()))
                 } catch {
                   fail({ message: t('อ่านไฟล์ JSON นี้ไม่ได้', 'Invalid JSON.') + retained + retry })
                 }
@@ -215,7 +296,7 @@ export function Projects({
             <button
               onClick={() => {
                 try {
-                  load(JSON.parse(legacy), true)
+                  load(JSON.parse(legacy))
                 } catch {
                   fail({ message: t('อ่านไฟล์ JSON รุ่นเดิมไม่ได้', 'Invalid legacy JSON.') + retained + retry })
                 }
@@ -227,7 +308,7 @@ export function Projects({
           {!!all.length && <h3>{t('โครงการในเครื่อง', 'On this device')}</h3>}
           <div className="project-actions">
             {all.map((x) => (
-              <button key={x.projectId} onClick={() => load(x)}>
+              <button key={x.projectId} onClick={() => loadStored(x.projectId)}>
                 <FolderOpen />
                 {x.name} · r{x.revision} · {x.projectId.slice(0, 5)}
               </button>

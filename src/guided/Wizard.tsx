@@ -3,17 +3,20 @@ import { ArrowLeft, ArrowRight, ChartNoAxesColumn, Settings2, X } from 'lucide-r
 import { translate } from '../ui'
 import { demand, patternNeeded, problemAt, readTime, clock, type Draft } from './model'
 import { Site, Cars, Rhythm, Gate, Review, Steps, labels, ErrorText } from './Steps'
+import { syncSteps, useStepHistory } from './history'
 import './wizard.css'
 
 export type WizardProgress = { draft: Draft; page: number; highest: number; editing: boolean }
+export type WizardStatus = WizardProgress & { changed: boolean }
 interface Props {
-  ref?: Ref<WizardProgress>
+  ref?: Ref<WizardStatus>
   resume?: WizardProgress
   initial: Draft
   en: boolean
   review?: boolean
   submit: (d: Draft) => void
   cancel: () => void
+  dismissDialog?: () => void
   busy: boolean
   error?: string
   switchToAdvanced?: () => void
@@ -28,11 +31,13 @@ export function Wizard({
   review = false,
   submit,
   cancel,
+  dismissDialog,
   busy,
   error,
   switchToAdvanced,
 }: Props) {
   const t = translate(en)
+  const [baseline] = useState(initial)
   const [d, change] = useState(resume?.draft ?? initial)
   const [page, setPage] = useState(
     () =>
@@ -42,7 +47,22 @@ export function Wizard({
   const [highest, setHighest] = useState(resume?.highest ?? page)
   const [showIssues, show] = useState(false)
   const [editing, edit] = useState(resume?.editing ?? false)
-  useImperativeHandle(ref, () => ({ draft: d, page, highest, editing }), [d, page, highest, editing])
+  useImperativeHandle(
+    ref,
+    () => ({
+      draft: d,
+      page,
+      highest,
+      editing,
+      changed: (Object.keys(d) as (keyof Draft)[]).some((key) =>
+        key === 'sampleRows'
+          ? d.sampleRows.table !== baseline.sampleRows.table ||
+            d.sampleRows.times !== baseline.sampleRows.times
+          : d[key] !== baseline[key],
+      ),
+    }),
+    [d, page, highest, editing, baseline],
+  )
   const form = useRef<HTMLFormElement>(null)
   const parsed = useMemo(() => demand(d, en), [d, en])
   const v = 'count' in parsed ? parsed : undefined
@@ -58,6 +78,7 @@ export function Wizard({
       ? t('ตรวจข้อมูล', 'Review')
       : t('ถัดไป', 'Next')
   const leave = t('ยกเลิก', 'Cancel')
+  useStepHistory(index, (i) => move(available[Math.min(i, available.length - 1)]), cancel, dismissDialog)
   function move(target: number, fromReview = false) {
     if (busy || target === page) return
     if (target > page) {
@@ -65,6 +86,7 @@ export function Wizard({
       for (const step of available) {
         if (step >= target) break
         if (Object.keys(problemAt(d, step, en)).length) {
+          syncSteps(available.indexOf(step) + 1)
           setPage(step)
           setHighest((h) => Math.max(h, step))
           show(true)
