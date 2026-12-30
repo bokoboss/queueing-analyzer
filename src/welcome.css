@@ -31,6 +31,9 @@
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
+.welcome-actions {
+  min-width: 0;
+}
 .welcome-actions p {
   font-size: 18px;
   color: var(--muted);
@@ -53,6 +56,38 @@
 }
 .welcome-actions small svg {
   margin-top: 2px;
+}
+.welcome-actions .welcome-resume {
+  text-align: left;
+  gap: 14px;
+  padding: 12px 18px;
+}
+.welcome-resume > span {
+  min-width: 0;
+  flex: 1;
+}
+.welcome-resume svg:first-child {
+  width: 23px;
+  height: 23px;
+}
+#last-project-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  font-weight: 450;
+  color: #deefe7;
+}
+.welcome-other {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.welcome-other button {
+  padding-inline: 5px;
+  gap: 6px;
+  font-size: 16px;
 }
 .welcome-demo {
   overflow: hidden;
@@ -188,6 +223,9 @@
     max-height: clamp(86px, 100svh - 560px, 156px);
     object-fit: cover;
   }
+  .welcome:has(.welcome-resume) .welcome-demo img {
+    max-height: clamp(76px, 100svh - 582px, 156px);
+  }
   .welcome-demo > div {
     padding: 14px 18px;
   }
@@ -195,7 +233,17 @@
     margin: 6px 0;
   }
 }
-@media (max-width: 760px) and (max-height: 640px) {
+@media (max-width: 370px), (min-width: 761px) and (max-width: 900px) {
+  .welcome-other button {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .welcome-actions .welcome-resume {
+    gap: 10px;
+    padding: 8px 12px;
+  }
+}
+@media (max-width: 760px) and (max-height: 650px) {
   .welcome-demo {
     display: flex;
     flex-direction: column-reverse;
