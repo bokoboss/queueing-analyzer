@@ -1,13 +1,60 @@
 import { expect, it, describe } from 'vitest'
 import { newProject, parseProject, projectSchema, scenario } from '../src/domain'
 import { guidedDraft, guidedProject, guidedScenario } from '../src/guidedScenario'
-import { type Draft, sample, arrivalTimes, demand } from '../src/guided/model'
+import { type Draft, sample, arrivalTimes, clock, demand } from '../src/guided/model'
 import { exampleDes, simulate } from '../src/des'
 import { arrivals } from '../src/des/arrivals'
 import { compare, freshCriterion, optimum, vary, appliedGrid } from '../src/design'
 import { serviceNumber, serviceSeconds, validService } from '../src/serviceRate'
 
 describe('Guided entry in the real project format', () => {
+  it('samples arrival times at the observed total, including peaks above the grouped example', () => {
+    const d: Draft = { ...sample, pattern: 'unsure' }
+    const base = guidedScenario(d)
+    expect(base.guide?.mode).toBe('group')
+    expect(base.des.replications).toBe(1)
+    const random = guidedScenario(d, true, base, 'fixed')
+    expect(random.des.arrival).toMatchObject({ kind: 'fixed', count: 300 })
+    const result = simulate(random.des, 'random')
+    expect(result.statistics).toMatchObject({ random: true, runs: 100, peak: { p50: 42, p95: 60 } })
+    expect(result.summaries.every((r) => r.arrivals === 300)).toBe(true)
+    expect(result.summaries.filter((r) => r.peakM > 48)).toHaveLength(16)
+    expect(guidedScenario(guidedDraft(random)!, true, random).des).toEqual(random.des)
+    expect(guidedScenario(d, false, random, 'even').des.replications).toBe(1)
+  })
+  it('randomises within each measured interval, preserving empty intervals and actual timestamps', () => {
+    const d: Draft = {
+      ...sample,
+      input: 'table',
+      pattern: 'unsure',
+      table: '07:00,07:15,13\n07:15,07:30,0\n07:30,08:00,108',
+    }
+    const s = guidedScenario(d, false, undefined, 'fixed')
+    expect(s.des.arrival.kind).toBe('profile')
+    for (const seed of [1, 2, 3]) {
+      const times = arrivals(s.des, seed).map((x) => x.t / 1000)
+      expect(times.filter((t) => t < 900)).toHaveLength(13)
+      expect(times.filter((t) => t >= 1800 && t < 3600)).toHaveLength(108)
+      expect(times).toHaveLength(121)
+    }
+    expect(arrivals(s.des, 1)).not.toEqual(arrivals(s.des, 2))
+    expect(guidedDraft(s)?.pattern).toBe('unsure')
+    const actual = guidedScenario({ ...d, input: 'times', times: '07:00:12\n07:00:15' }, false, s)
+    expect(actual.des).toMatchObject({ arrival: { kind: 'observed', times: [12, 15] }, replications: 1 })
+  })
+  it('keeps long tables with more intervals than vehicles valid for the random row', () => {
+    const start = 7 * 3600
+    const rows = Array.from({ length: 10000 }, (_, i) =>
+      [clock(start + i), clock(start + i + 1), 0].join(','),
+    )
+    rows.push([clock(start + 10000), '10:00', 2].join(','))
+    const d: Draft = { ...sample, end: '10:00', input: 'table', pattern: 'unsure', table: rows.join('\n') }
+    const s = guidedScenario(d, false, undefined, 'fixed')
+    expect(s.des.arrival.periods).toHaveLength(10001)
+    const vehicles = arrivals(s.des, 12)
+    expect(vehicles).toHaveLength(2)
+    expect(vehicles.every(({ t }) => t >= 10000000 && t < 10800000)).toBe(true)
+  })
   it('maps the example to a native platoon and uses the original engine', () => {
     const s = guidedScenario({ ...sample, service: serviceSeconds('450', 'hourly'), serviceUnit: 'hourly' })
     expect(s.des.service.mean).toBe(8)
@@ -54,7 +101,9 @@ describe('Guided entry in the real project format', () => {
       const v = demand(d)
       if ('reason' in v) throw Error(v.reason)
       const s = guidedScenario(d)
-      expect(arrivals(s.des, 0).map((x) => x.t / 1000)).toEqual(arrivalTimes(d, v, s.guide!.mode))
+      expect(arrivals(s.des, 0).map((x) => x.t / 1000)).toEqual(
+        arrivalTimes(d, v, n === 1 ? 'even' : 'group'),
+      )
     }
   })
   it('handles actual timestamps, blank vs zero and four lanes with a starting queue', () => {

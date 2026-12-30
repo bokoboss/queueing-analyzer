@@ -235,6 +235,15 @@ function highlights(ctx: ReportContext): Table {
   }
   if (q)
     return table('', ['ρ', 'Lq', 'L', 'Wq (s)', 'W (s)'], [[q.rho, q.Lq, q.L, q.Wq, q.W].map((n) => show(n))])
+  const stats = d!.statistics
+  if (stats.random)
+    return table(
+      '',
+      en
+        ? ['Peak P50 (m)', 'Peak P95 (m)', 'Overflow runs', 'Overflow (%)']
+        : ['ระยะสูงสุด P50 (ม.)', 'ระยะสูงสุด P95 (ม.)', 'รอบที่ล้น', 'ล้น (%)'],
+      [[show(stats.peak.p50), show(stats.peak.p95), stats.hits + '/' + stats.runs, show(100 * stats.risk!)]],
+    )
   const m = d!.metrics
   return table(
     '',
@@ -277,6 +286,28 @@ export function interpretation(ctx: ReportContext) {
         : en
           ? ' The blocking probability ' + show(q.Pblock) + ' describes rejected arrivals.'
           : ' ความน่าจะเป็นที่ระบบเต็ม ' + show(q.Pblock) + ' ใช้อธิบายการปฏิเสธผู้มาใหม่')
+    )
+  }
+  const stats = des!.statistics
+  if (stats.random) {
+    const unit = en ? 'm' : 'เมตร'
+    const preliminary = des!.warnings.some((key) => key !== 'NO_WAIT_SAMPLE')
+    return (
+      (preliminary ? (en ? 'Preliminary · ' : 'ผลเบื้องต้น · ') : '') +
+      stats.runs +
+      (en ? (stats.runs === 1 ? ' run' : ' runs') + ' · Per-run peaks ' : ' รอบ · ระยะสูงสุดรายรอบ ') +
+      'P50 ' +
+      show(stats.peak.p50, unit) +
+      ' · P95 ' +
+      show(stats.peak.p95, unit) +
+      (en ? ' · Overflow in ' : ' · พบแถวล้น ') +
+      stats.hits +
+      '/' +
+      stats.runs +
+      (en ? ' runs' : ' รอบ') +
+      ' (' +
+      show(100 * stats.risk!) +
+      '%)'
     )
   }
   if (!des!.metrics.initial && !des!.metrics.arrivals)
@@ -786,6 +817,7 @@ export function report(ctx: ReportContext, target: 'preview' | 'print' | 'full' 
     add(
       15,
       [
+        ...(stats?.random ? [t('รายละเอียดรอบที่ ', 'Selected run ') + d!.replication] : []),
         t(
           'ระยะเกินพื้นที่นับเมื่อระยะครอบครองมากกว่าระยะใช้ได้จริง รวมช่วงทับซ้อนระหว่างช่องเพียงครั้งเดียว',
           'Count exceedance only above the available length. Overlapping lane intervals count once.',

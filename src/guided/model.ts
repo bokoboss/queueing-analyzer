@@ -322,8 +322,8 @@ export function problemAt(d: Draft, step: number, en = false): Issues {
     else if (step === 2 && patternNeeded(value)) {
       if (!d.pattern)
         errors.pattern = t(
-          'เลือกจังหวะที่ใกล้เคียง หรือเลือก “ยังไม่แน่ใจ” เพื่อดูสองแบบ',
-          'Choose the closest pattern or select “Not sure” to compare both.',
+          'เลือกจังหวะที่ใกล้เคียง หรือเลือก “ยังไม่แน่ใจ” เพื่อดูสามแบบ',
+          'Choose the closest pattern or select “Not sure” to compare three patterns.',
         )
       if (d.pattern === 'group') {
         if (!countValid(d.size) || +d.size < 2 || +d.size > limit)
@@ -403,12 +403,21 @@ export function groupValues(d: Draft, v: Demand) {
   )
   return { size: 10, gap: seconds(gap) }
 }
-export type Mode = 'even' | 'group' | 'times'
-export const modeNames = { even: 'มาสม่ำเสมอ', group: 'มาเป็นกลุ่ม', times: 'ตามเวลารายคัน' }
+export const unsureModes = ['even', 'group', 'fixed'] as const
+export type Mode = (typeof unsureModes)[number] | 'times'
+export function patternName(mode: Mode, en: boolean) {
+  const t = translate(en)
+  return {
+    even: t('มาสม่ำเสมอ', 'Even'),
+    group: t('มาเป็นกลุ่ม', 'Groups'),
+    fixed: t('สุ่มเวลาเข้า', 'Random arrivals'),
+    times: t('ตามเวลารายคัน', 'Recorded times'),
+  }[mode]
+}
 export function modes(d: Draft, v: Demand): Mode[] {
   if (v.times) return ['times']
   if (!patternNeeded(v)) return ['even']
-  if (d.pattern === 'unsure') return ['even', 'group']
+  if (d.pattern === 'unsure') return [...unsureModes]
   return [d.pattern === 'group' ? 'group' : 'even']
 }
 
@@ -417,6 +426,8 @@ export function describe(d: Draft, v: Demand, mode: Mode, en = false) {
   if (mode === 'times') return t('ใช้เวลาที่กรอกทุกคัน', 'Use each recorded arrival time')
   if (!v.count) return t('ไม่มีรถมาเพิ่ม', 'No new arrivals')
   if (!patternNeeded(v)) return t('ให้รถมาที่ต้นช่วงที่นับได้ 1 คัน', 'Place each arrival at the start of its interval')
+  if (mode === 'fixed')
+    return t('สุ่มเวลาเข้าโดยคงยอดรถของแต่ละช่วง', 'Random arrival times with the recorded count in each interval')
   if (mode === 'even') {
     if (v.parts.length > 1) return t('กระจายรถห่างเท่า ๆ กันในแต่ละช่วง', 'Space vehicles evenly in each interval')
     const spacing = fmt(period(d) / v.count)
@@ -436,7 +447,7 @@ export function describe(d: Draft, v: Demand, mode: Mode, en = false) {
   )
 }
 // Construct exact-count schedules per period. A final short group stays in its own period.
-export function arrivalTimes(d: Draft, v: Demand, mode: Mode) {
+export function arrivalTimes(d: Draft, v: Demand, mode: Exclude<Mode, 'fixed'>) {
   if (v.times) return v.times
   const times: number[] = []
   const { size, gap } = groupValues(d, v)

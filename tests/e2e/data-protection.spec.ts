@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { Project } from '../../src/domain'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -24,6 +25,94 @@ async function stored(page: Page) {
       }),
   )
 }
+
+test('browsing theory and choosing a comparison method leave the entire saved project untouched', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await page.getByTestId('language').click()
+  const before = await stored(page)
+  expect(before.all[0].scenarios).toHaveLength(4)
+  await page.getByTestId('nav-quick').click()
+  await expect(page.getByTestId('quick-Wq')).toBeVisible()
+  await page.reload()
+  await expect(page.getByTestId('quick-Wq')).toBeVisible()
+  expect(await stored(page)).toEqual(before)
+  await page.getByTestId('nav-compare').click()
+  const method = page.getByLabel('Comparison method', { exact: true })
+  const rows = page.locator('.barrow')
+  await expect(rows).toHaveCount(4)
+  await expect(method).toHaveValue('des')
+  await method.selectOption('quick')
+  await expect(rows).toHaveCount(4)
+  await page.reload()
+  await expect(method).toHaveValue('quick')
+  await expect(rows).toHaveCount(4)
+  await page.getByTestId('nav-report').click()
+  await page.getByTestId('open-export').click()
+  const download = page.waitForEvent('download')
+  await page.getByTestId('export-json').click()
+  const report = JSON.parse(await readFile(await (await download).path(), 'utf8'))
+  expect(report.project.scenarios[0].mode).toBe('quick')
+  expect(report.run.quick.Wq).toBeCloseTo(16)
+  expect(report.comparison.map((r: { scenario: Project['scenarios'][number] }) => r.scenario.mode)).toEqual(
+    Array(4).fill('quick'),
+  )
+  await page.keyboard.press('Escape')
+  await page.getByTestId('nav-des').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await page.getByTestId('nav-compare').click()
+  await expect(method).toHaveValue('quick')
+  await method.selectOption('des')
+  await expect(rows).toHaveCount(4)
+  expect(await stored(page)).toEqual(before)
+})
+
+test('theory inputs and comparison criteria survive switching methods without replacing simulation settings', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await page.getByTestId('language').click()
+  const base = (await stored(page)).all[0].scenarios[0]
+  await page.getByTestId('nav-compare').click()
+  const method = page.getByLabel('Comparison method', { exact: true })
+  const metric = page.getByLabel('Metric', { exact: true })
+  const criterion = async (value: string, source: string) => {
+    await metric.selectOption(value)
+    await page.getByLabel('Source and edition').fill(source)
+    await button(page, 'Compare scenarios').click()
+    await expect(page.locator('.barrow')).toHaveCount(4)
+  }
+  await criterion('exceed', 'Storage basis')
+  await method.selectOption('quick')
+  await expect(metric).toHaveValue('none')
+  await criterion('Wq', 'Waiting time basis')
+  await button(page, 'Edit active scenario').click()
+  await page.locator('.quick-controls').getByLabel('Modeled unit').selectOption('person')
+  await page.locator('.quick-controls').getByLabel('Total arrivals λ', { exact: true }).fill('270')
+  await page.getByTestId('quick-calculate').click()
+  await expect(page.getByTestId('quick-Wq')).toBeVisible()
+  await page.getByTestId('nav-compare').click()
+  await expect(metric).toHaveValue('Wq')
+  await expect(page.locator('.barrow')).toHaveCount(1)
+  await expect(page.getByText(/Excluded scenarios with different units.*3/)).toBeVisible()
+  await method.selectOption('des')
+  await expect(metric).toHaveValue('exceed')
+  await expect(page.locator('.barrow')).toHaveCount(4)
+  await page.reload()
+  await expect(method).toHaveValue('des')
+  await expect(metric).toHaveValue('exceed')
+  const saved = (await stored(page)).all[0].scenarios[0]
+  expect(saved.des).toEqual(base.des)
+  expect(saved.quick.unit).toBe('person')
+  expect(saved.quick.lambda).toBe(270)
+  expect(saved.criterion.source).toBe('Waiting time basis')
+  expect(saved.inactiveCriterion?.source).toBe('Storage basis')
+})
 
 async function saveName(page: Page, name: string) {
   const dialog = page.getByRole('dialog')

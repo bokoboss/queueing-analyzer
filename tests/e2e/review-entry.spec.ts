@@ -119,7 +119,43 @@ test('Step shortcuts stay reachable, skip unused steps, and revalidate changes o
   await expect(units(page)).toHaveValue('seconds')
 })
 
-test('Editing a guided period keeps all vehicles, both patterns and the wizard after reload', async ({
+test('a random service trial can be replayed, reported and saved as a separate guided alternative', async ({
+  page,
+}) => {
+  await page.getByTestId('language').click()
+  await baseline(page, true)
+  const chart = page.getByTestId('trial-comparison')
+  await chart.getByRole('button', { name: /Random arrivals.*450/ }).click()
+  await rate(page).fill('600')
+  await page.getByTestId('trial-run').click()
+  const trial = chart.getByRole('button', { name: /Random arrivals.*600/ })
+  await expect(trial).toHaveAttribute('aria-pressed', 'true')
+  await page.getByLabel('Replication', { exact: true }).selectOption('4')
+  await expect(page.getByLabel('Replication', { exact: true })).toHaveValue('4')
+  await page.getByTestId('nav-report').click()
+  const cover = page.locator('.sheet').first()
+  await expect(cover).toContainText('replication 4 / 100')
+  await expect(cover).toContainText('P50')
+  await expect(cover).toContainText('P95')
+  await expect(cover).toContainText('600 veh/h per lane')
+  await page.getByTestId('nav-des').click()
+  await button(page, 'Save as alternative').click()
+  await expect(page.getByTestId('run-summary')).toBeVisible()
+  const saved = await backup(page)
+  expect(saved.scenarios).toHaveLength(2)
+  expect(saved.scenarios[0].guide?.mode).toBe('group')
+  expect(saved.scenarios[1]).toMatchObject({
+    id: saved.activeId,
+    guide: { mode: 'fixed', unsure: true },
+    des: { replications: 100, arrival: { kind: 'fixed', count: 300 }, service: { mean: 6 } },
+  })
+  await page.reload()
+  await expect(trial).toHaveAttribute('aria-pressed', 'true')
+  await expect(chart.getByRole('button')).toHaveCount(3)
+  await expect(m(page, 'arrivals')).toHaveText('300')
+})
+
+test('Editing a guided period keeps all vehicles, all three patterns and the wizard after reload', async ({
   page,
 }) => {
   await baseline(page, true)
@@ -149,7 +185,7 @@ test('Editing a guided period keeps all vehicles, both patterns and the wizard a
   await expect(page.getByTestId('scenario')).toHaveValue(id)
   const chart = page.getByTestId('trial-comparison')
   const options = chart.getByRole('button')
-  await expect(options).toHaveCount(2)
+  await expect(options).toHaveCount(3)
   await capture(page, 'period-restored')
   const even = chart.getByRole('button', { name: /สม่ำเสมอ.*450/ })
   const grouped = chart.getByRole('button', { name: /เป็นกลุ่ม.*450/ })

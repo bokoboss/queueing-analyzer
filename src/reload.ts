@@ -34,6 +34,8 @@ const tabState = z.object({
   activeId: z.string().optional(),
   revision: z.number().optional(),
   view: z.enum(['des', 'quick', 'compare', 'report']),
+  method: z.enum(['des', 'quick']).optional(),
+  comparisonMethod: z.enum(['des', 'quick']).optional(),
   calculated: z.boolean(),
   manual: z.boolean(),
   form: z

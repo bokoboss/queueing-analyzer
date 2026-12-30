@@ -14,6 +14,21 @@
 .result-summary.review {
   border-inline-start-color: var(--gold);
 }
+.result-summary.run-summary {
+  background: #f0f6f0;
+}
+.result-summary.selected-run {
+  border-inline-start-color: var(--line);
+  padding-block: 14px;
+}
+.selected-run .result-headline > svg {
+  display: none;
+}
+.selected-run .result-headline h3,
+.selected-run .result-cards strong {
+  font-size: 18px;
+  margin: 0;
+}
 .result-headline {
   display: flex;
   flex: 1 1 332px;
@@ -141,6 +156,7 @@
   padding: 0;
   min-height: 26px;
   font-weight: 660;
+  text-wrap: balance;
 }
 .result-notes > div p {
   margin: 0;

@@ -3,6 +3,7 @@ import { FileInput, Plus, SlidersHorizontal, Trash2, ListChecks, Play } from 'lu
 import { type DesInput, type Arrival, type Service } from './des/types'
 import { desSchema } from './des/schema'
 import { serviceMoments } from './des'
+import { editSimulation } from './sampling'
 import { type Scenario, type Project, scenarioSchema, rateAtImport, projectSchema, snapshot } from './domain'
 import { translate, Field, Num, Select, Dialog, Warning, Table, type Translate } from './ui'
 import { display } from './trace'
@@ -181,7 +182,7 @@ export function Inputs({
     a = d.arrival,
     v = d.service,
     t = translate(en)
-  const set = (patch: Partial<DesInput>) => change({ ...s, des: { ...d, ...patch } })
+  const set = (patch: Partial<DesInput>) => change(editSimulation(s, patch))
   const arr = (p: Partial<Arrival>) => set({ arrival: { ...a, ...p } })
   const issues = disabled ? inputIssues(s, en) : []
   const errorFor = (key: string) => issues.find((x) => x.field === 'des.' + key)?.message
@@ -282,7 +283,10 @@ export function Inputs({
           seconds={v.mean}
           initialUnit={s.guide?.unit}
           set={(mean, unit) =>
-            change({ ...s, guide: s.guide && { ...s.guide, unit }, des: { ...d, service: { ...v, mean } } })
+            change({
+              ...editSimulation(s, { service: { ...v, mean } }),
+              guide: s.guide && { ...s.guide, unit },
+            })
           }
         />
       ) : (
@@ -406,14 +410,19 @@ export function Advanced({
   const t = translate(en),
     d = s.des,
     a = d.arrival
-  const set = (p: Partial<DesInput>) => edit({ ...s, des: { ...d, ...p } })
+  const set = (p: Partial<DesInput>) => edit(editSimulation(s, p))
   const item = <K extends keyof DesInput>(k: K, label: string, unit = '') => (
     <Num name={label} unit={unit} value={Number(d[k])} set={(v) => set({ [k]: v })} />
   )
   const issue = validation(s, en)
   function readRaw() {
     try {
-      return desSchema.parse(JSON.parse(json))
+      const input = JSON.parse(json)
+      const des = desSchema.parse(input)
+      if (JSON.stringify(des) === JSON.stringify(d)) return s
+      if ('replications' in input) return editSimulation(s, des)
+      const { replications: _runs, ...fields } = des
+      return editSimulation({ ...s, autoReplications: true }, fields)
     } catch (e) {
       error(
         t(
@@ -453,7 +462,7 @@ export function Advanced({
               if (tab === 4) {
                 const next = readRaw()
                 if (!next) return
-                edit({ ...s, des: next })
+                edit(next)
               }
               tabSet(i)
               error('')
@@ -818,9 +827,9 @@ export function Advanced({
           className="primary"
           disabled={tab !== 4 && !!issue}
           onClick={() => {
-            const next = tab === 4 ? readRaw() : d
+            const next = tab === 4 ? readRaw() : s
             if (!next) return
-            change({ ...s, des: next })
+            change(next)
             close()
           }}
         >
@@ -1237,8 +1246,7 @@ export function DemandImport({ s, change, en, close }: { close: () => void } & S
           onClick={() => {
             if (res) {
               change({
-                ...s,
-                des: { ...s.des, arrival: res.arrival },
+                ...editSimulation(s, { arrival: res.arrival }),
                 demandImport: res.evidence,
                 source: s.sourceType === 'synthetic' ? importedSourcePrefix + s.source : s.source,
                 sources: {

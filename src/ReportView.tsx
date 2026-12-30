@@ -70,7 +70,13 @@ export function ReportOptionsButton({ ctx }: { ctx: ReportContext }) {
 // The cover, equations and results follow the trace filter. Spillback and statistics retain their own data.
 function calculationFor(ctx: ReportContext, chapter: number) {
   const defaults: Record<number, string | undefined> = ctx.run.des
-    ? { 1: 'peakM', 9: 'arrivals', 14: 'meanWait', 15: 'exceed', 16: 'timeX.p95' }
+    ? {
+        1: ctx.run.des.statistics.random ? 'peak.p95' : 'peakM',
+        9: 'arrivals',
+        14: ctx.run.des.statistics.random ? 'risk' : 'meanWait',
+        15: 'exceed',
+        16: 'timeX.p95',
+      }
     : { 1: 'Wq', 9: 'rho', 14: 'Lq', 16: 'Q95' }
   const id =
     chapter === 1 || chapter === 9 || chapter === 14 ? (ctx.metric ?? defaults[chapter]) : defaults[chapter]

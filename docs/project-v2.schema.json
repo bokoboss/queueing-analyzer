@@ -300,6 +300,7 @@
               "enum": [
                 "group",
                 "even",
+                "fixed",
                 "times"
               ]
             },
@@ -433,6 +434,9 @@
             "service"
           ],
           "additionalProperties": false
+        },
+        "autoReplications": {
+          "type": "boolean"
         },
         "quick": {
           "type": "object",
@@ -637,7 +641,7 @@
         },
         "periods": {
           "default": [],
-          "maxItems": 10000,
+          "maxItems": 50000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/__schema20"

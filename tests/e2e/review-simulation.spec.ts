@@ -54,6 +54,33 @@ test.beforeEach(async ({ page }) => {
   await page.getByTestId('language').click()
 })
 
+test('random arrivals default to 100 runs and the overall headline is independent of replay', async ({
+  page: p,
+}) => {
+  await settings(p)
+  await field(p.locator('.setup'), 'Arrival process').selectOption('poisson')
+  const d = await advanced(p)
+  await btn(d, 'Sampling').click()
+  await expect(field(d, 'Fixed replications')).toHaveValue('100')
+  await btn(d, 'Cancel').click()
+  await p.getByTestId('run').click()
+  const summary = p.getByTestId('run-summary')
+  await expect(summary).toContainText(/100 runs/)
+  await expect(summary).toContainText(/P50.*P95.*%/)
+  const before = await summary.innerText()
+  await field(p, 'Replication').selectOption('2')
+  await expect(field(p, 'Replication')).toHaveValue('2')
+  expect(await summary.innerText()).toEqual(before)
+  await btn(p, 'Sampling settings').click()
+  await field(d, 'Fixed replications').fill('1')
+  await btn(d, 'Apply settings').click()
+  await settings(p)
+  await field(p.locator('.setup'), 'Arrival rate').fill('310')
+  await p.getByTestId('run').click()
+  await expect(summary).toContainText('Preliminary')
+  await expect(p.locator('.result-notes')).toContainText('Below specified minimum')
+})
+
 test('Raw input preserves a valid edit when reviewing other tabs', async ({ page: p }) => {
   const d = await advanced(p)
   await btn(d, 'Raw input').click()
@@ -372,6 +399,7 @@ test('Design variables and simulation metrics change the comparison as requested
   await p.getByTestId('nav-quick').click()
   await expect(p.getByTestId('quick-Wq')).toBeVisible()
   await p.getByTestId('nav-compare').click()
+  await field(p, 'Comparison method').selectOption('quick')
   await btn(p, 'Edit active scenario').click()
   await expect(field(p.locator('.quick-controls'), 'Total arrivals λ')).toBeInViewport()
 })

@@ -100,20 +100,54 @@ const Overview = memo(function Overview({
   const warnings = r.warnings.filter((key) => key !== 'NO_WAIT_SAMPLE' || r.metrics.arrivals > 0)
   return (
     <>
+      {st.random && (
+        <section className="panel result-summary run-summary" data-testid="run-summary">
+          <div className="result-headline">
+            <div>
+              <h2>
+                {warnings.some((key) => key !== 'NO_WAIT_SAMPLE') && t('ผลเบื้องต้น · ', 'Preliminary · ')}
+                {t('สรุปจาก ', 'Summary of ')}
+                {display(st.runs)}
+                {t(' รอบสุ่ม', st.runs === 1 ? ' run' : ' runs')}
+              </h2>
+              <p>{t('ระยะสูงสุดของแถวรถในแต่ละรอบ', 'Peak queue length per run')}</p>
+            </div>
+          </div>
+          <div className="result-cards">
+            <button onClick={() => inspect('peak.p50')}>
+              <span>{t('ค่ากลาง P50', 'Median P50')}</span>
+              <span>
+                <strong>{display(st.peak.p50, 6)}</strong> {t('ม.', 'm')}
+              </span>
+            </button>
+            <button onClick={() => inspect('peak.p95')}>
+              <span>P95</span>
+              <span>
+                <strong>{display(st.peak.p95, 6)}</strong> {t('ม.', 'm')}
+              </span>
+            </button>
+            <button onClick={() => inspect('risk')}>
+              <span>
+                {t('ล้น ', 'Overflow ')}
+                {display(st.hits)}/{display(st.runs)}
+              </span>
+              <span>
+                <strong>{display(st.risk! * 100, 2)}</strong>%
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
       {(st.random || warnings.length > 0) && (
         <section
           className={'result-notes notice' + (warnings.length ? ' warn' : '')}
           aria-label={t('ข้อควรรู้เกี่ยวกับผล', 'Interpreting the results')}
         >
           <div>
-            {st.random && (
-              <button onClick={() => inspect('risk')}>
-                {warnings.length > 0 && t('ผลเบื้องต้น · ', 'Preliminary · ')}
-                {t('พบแถวล้น ', 'Overflow in ')}
-                {display(st.hits)}
-                {t(' จาก ', ' of ')}
-                {display(st.runs)}
-                {t(' รอบสุ่ม', ' random runs')}
+            {st.random && st.wilson && (
+              <button onClick={() => inspect('wilson.1')}>
+                {t('ช่วงความเชื่อมั่นของโอกาสล้น ', 'Overflow probability ')}
+                (Wilson 95%) · {display(100 * st.wilson[0], 2)}–{display(100 * st.wilson[1], 2)}%
               </button>
             )}
             {warnings.length > 0 && (

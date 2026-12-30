@@ -1,4 +1,4 @@
-import { desSchema } from './des'
+import { defaultRandomRuns, desSchema } from './des'
 import { tick } from './des/clock'
 import { scenario, newProject, scenarioSchema, snapshot, type Scenario, type Project } from './domain'
 import { translate } from './ui'
@@ -21,13 +21,14 @@ import {
 } from './guided/model'
 
 function schedule(d: Draft, v: Demand, mode: Mode) {
-  if (mode === 'even' && v.parts.length <= 10000)
+  if (mode === 'fixed' && d.input === 'total') return { kind: 'fixed', count: v.count }
+  if (mode === 'fixed' || (mode === 'even' && v.parts.length <= 10000))
     return {
       kind: 'profile',
       periods: v.parts.map(({ start, end, count }) => ({
         start,
         end,
-        kind: 'constant',
+        kind: mode === 'fixed' ? 'fixed' : 'constant',
         unit: 'count',
         value: count,
       })),
@@ -50,6 +51,7 @@ function inputs(d: Draft, v: Demand, mode: Mode) {
     lanes: d.lanes,
     queue: 'shortest',
     arrival: schedule(d, v, mode),
+    replications: mode === 'fixed' ? defaultRandomRuns : 1,
     service: { kind: 'constant', mean: +d.service },
     storage: +d.storage,
     pitch: +d.pitch,
@@ -66,8 +68,8 @@ export function guidedScenario(d: Draft, en = false, previous?: Scenario, select
   if ('reason' in v) throw new Error(v.reason)
   const choices = modes(d, v)
   const preferred = selected ?? previous?.guide?.mode
-  const mode = preferred && choices.includes(preferred) ? preferred : choices.at(-1)!
   const grouped = choices.includes('group')
+  const mode = preferred && choices.includes(preferred) ? preferred : grouped ? 'group' : choices[0]
   const { size, gap } = grouped ? groupValues(d, v) : { size: 10, gap: 2 }
   const sample = usesSampleRows(d) || (previous?.sourceType === 'synthetic' && !previous.guide?.sample)
   const base = previous ?? scenario(t('กรณีฐาน', 'Baseline'))
@@ -101,6 +103,7 @@ export function guidedScenario(d: Draft, en = false, previous?: Scenario, select
       sample: usesSampleRows(d),
     },
     des: inputs(d, v, mode),
+    ...(mode === 'fixed' && { autoReplications: true }),
   })
   // Reviewing an unchanged run (including a display-unit switch) preserves the declared evidence.
   if (
@@ -165,7 +168,7 @@ export function guidedDraft(s: Scenario, en = false): Draft | undefined {
     times,
     sampleRows: { table: g.sample && g.input === 'table', times: g.sample && g.input === 'times' },
     zero: g.parts.every((p) => !p[1]),
-    pattern: g.unsure ? 'unsure' : g.mode === 'times' ? '' : g.mode,
+    pattern: g.unsure ? 'unsure' : g.mode === 'times' || g.mode === 'fixed' ? '' : g.mode,
     size: String(g.size),
     gap: String(g.gap),
     serviceUnit: g.unit,
@@ -176,7 +179,7 @@ export function guidedDraft(s: Scenario, en = false): Draft | undefined {
     initial: String(s.des.initialQueue),
   }
   const v = demand(d, en)
-  if ('reason' in v || !modes(d, v).includes(g.mode) || g.unsure !== (modes(d, v).length === 2)) return
+  if ('reason' in v || !modes(d, v).includes(g.mode) || g.unsure !== modes(d, v).length > 1) return
   if ([0, 1, 2, 3].some((step) => Object.keys(problemAt(d, step, en)).length)) return
   const original = desSchema.safeParse(s.des)
   const restored = desSchema.safeParse(inputs(d, v, g.mode))

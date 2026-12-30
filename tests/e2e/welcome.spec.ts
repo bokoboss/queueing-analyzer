@@ -93,6 +93,8 @@ test('A new empty project and user-defined G08 stay distinct from sample data ac
   await expect(page.getByTestId('demo-notice')).toHaveCount(0)
   await expect(page.getByTestId('metric-peakM')).toHaveCount(0)
   await expect(page.locator('footer')).toContainText(credit)
+  await page.getByTestId('nav-compare').click()
+  await expect(page.getByLabel('Comparison method')).toHaveValue('des')
 })
 
 test('Open project from launch, recover from invalid JSON, and restore prior sample files', async ({

@@ -94,7 +94,7 @@ export const scenarioSchema = z.strictObject({
   guide: z
     .strictObject({
       input: z.enum(['total', 'table', 'times']),
-      mode: z.enum(['group', 'even', 'times']),
+      mode: z.enum(['group', 'even', 'fixed', 'times']),
       unsure: z.boolean(),
       unit: z.enum(['seconds', 'hourly']),
       size: z.int().min(2).max(10000),
@@ -104,12 +104,25 @@ export const scenarioSchema = z.strictObject({
     })
     .optional(),
   des: desSchema,
+  autoReplications: z.boolean().optional(),
   quick: quickSchema,
   mode: z.enum(['des', 'quick']),
   criterion: criterionSchema,
   inactiveCriterion: criterionSchema.optional(),
 })
 export type Scenario = z.infer<typeof scenarioSchema>
+
+// A calculation can use either input set without changing the saved scenario.
+export function forMethod(s: Scenario, mode: Scenario['mode']): Scenario {
+  return mode === s.mode
+    ? s
+    : {
+        ...s,
+        mode,
+        criterion: s.inactiveCriterion ?? { ...noCriterion },
+        inactiveCriterion: s.criterion,
+      }
+}
 export const projectSchema = z
   .strictObject({
     schemaVersion: z.literal(2),

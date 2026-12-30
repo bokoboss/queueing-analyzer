@@ -18,7 +18,7 @@ describe('Editing the analysis window from project settings', () => {
     expect(guidedPeriod(after, '07:00', 3600)!.scenario).toEqual(before)
   })
 
-  it.each(['even', 'group'] as const)('preserves the selected %s schedule over midnight', (mode) => {
+  it.each(['even', 'group', 'fixed'] as const)('preserves the selected %s schedule over midnight', (mode) => {
     const before = guidedScenario(base, true, undefined, mode)
     const after = guidedPeriod(before, '23:50', 600, true)!.scenario!
     expect(after).toEqual(guidedScenario({ ...base, start: '23:50', end: '00:00' }, true, before))

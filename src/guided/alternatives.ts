@@ -1,6 +1,7 @@
 import type { Project, Scenario } from '../domain'
 import type { ServiceUnit } from '../serviceRate'
 import { display } from '../trace'
+import { patternName } from './model'
 
 // Keep the live project and its JSON exports within the version 2 project limit.
 export const isFull = (project: Project) => project.scenarios.length >= 500
@@ -14,9 +15,7 @@ export function previewProject(project: Project, trial: Scenario): Project {
 }
 
 export function trialName(seconds: number, unit: ServiceUnit, en: boolean, guide?: Scenario['guide']) {
-  const pattern = guide?.unsure
-    ? (guide.mode === 'group' ? (en ? 'Groups' : 'มาเป็นกลุ่ม') : en ? 'Even' : 'มาสม่ำเสมอ') + ' · '
-    : ''
+  const pattern = guide?.unsure ? patternName(guide.mode, en) + ' · ' : ''
   return (
     pattern +
     (unit === 'seconds'

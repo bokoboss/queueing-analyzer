@@ -47,7 +47,8 @@ const arrivalSchema = z.strictObject({
   backgroundRate: z.number().min(0).max(1e6).default(0),
   times: z.array(instant).max(250000).default([]),
   classIds: z.array(name).max(250000).default([]),
-  periods: z.array(period).max(10000).default([]),
+  // A guided table can include empty intervals in addition to the measured vehicles.
+  periods: z.array(period).max(50000).default([]),
 })
 export type Arrival = z.infer<typeof arrivalSchema>
 const vehicleClass = z.strictObject({
@@ -108,6 +109,7 @@ export const desBase = z.strictObject({
   phase: z.enum(['pilot', 'confirm']).default('confirm'),
 })
 export type DesInput = z.infer<typeof desBase>
+export const defaultRandomRuns = 100
 
 export interface Vehicle {
   runId: string

@@ -246,6 +246,17 @@
     grid-column: 1/-1;
     height: 9px;
   }
+  .alternatives .random-pattern {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .alternatives .random-pattern span:last-child {
+    text-align: left;
+  }
+  .random-pattern .experiment-track {
+    grid-row: 3;
+    margin-top: 4px;
+  }
   .experiment-track i:last-child {
     height: 17px;
     top: -4px;

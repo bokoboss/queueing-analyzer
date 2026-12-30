@@ -2,8 +2,7 @@ import { useEffect, useEffectEvent, useState, useRef } from 'react'
 import { ArrowRight, ChevronsRight, Undo2, Plus } from 'lucide-react'
 import { translate } from './ui'
 import type { Scenario, Run } from './domain'
-import type { Draft } from './guided/model'
-import { difference, span } from './guided/model'
+import { difference, span, patternName, unsureModes, type Draft, type Mode } from './guided/model'
 import { guidedScenario } from './guidedScenario'
 import { trialName } from './guided/alternatives'
 import { ServiceInput } from './ServiceInput'
@@ -13,19 +12,11 @@ import { startJob } from './workerClient'
 import './experiments.css'
 
 type Choice = { scenario: Scenario; run: Run }
-type Test = { seconds: number; unit: ServiceUnit; alternate?: boolean }
+type Test = { seconds: number; unit: ServiceUnit; mode?: Mode }
 type Batch = { id: string; tests: Choice[]; selected?: Choice; error?: string }
 
-function variant(
-  s: Scenario,
-  seconds: number,
-  unit: ServiceUnit,
-  en: boolean,
-  draft?: Draft,
-  alternate = false,
-) {
-  const other = s.guide?.mode === 'group' ? 'even' : 'group'
-  const next = alternate && draft ? guidedScenario(draft, en, s, other) : s
+function variant(s: Scenario, seconds: number, unit: ServiceUnit, en: boolean, draft?: Draft, mode?: Mode) {
+  const next = draft && mode && mode !== s.guide?.mode ? guidedScenario(draft, en, s, mode) : s
   const guide = next.guide && { ...next.guide, unit }
   return {
     ...next,
@@ -52,12 +43,12 @@ export function useExperiments(
   const active = batch && batch.id === id ? batch : undefined
   const test = job?.id === id ? job?.test : undefined
   const d = s?.des
+  const unsure = !!(draft && s?.guide?.unsure)
   const available = !!(
     d &&
     run?.des &&
     (run.des.metrics.arrivals || run.des.metrics.initial) &&
-    !run.des.statistics.random &&
-    d.replications === 1 &&
+    (unsure || (!run.des.statistics.random && d.replications === 1)) &&
     d.service.kind === 'constant' &&
     !d.laneSpecs.length &&
     !d.classes.some((c) => c.service) &&
@@ -66,23 +57,21 @@ export function useExperiments(
     !d.initial.length &&
     d.geometry === 'pitch'
   )
-  const dual = !!(draft && s?.guide?.unsure)
   const t = translate(en)
   // A language switch changes labels only. Keep the active run, selection and report intact.
   const settings = useEffectEvent(() => ({ draft, en }))
   useEffect(() => {
-    if (!s || !id || !available || (!dual && !test)) {
+    if (!s || !id || !available || (!unsure && !test)) {
       set(undefined)
       return
     }
     const { draft, en } = settings()
     const base = s.des.service.mean
-    const tasks: Scenario[] = []
-    if (dual) tasks.push(variant(s, base, draft!.serviceUnit, en, draft, true))
-    if (test) {
-      tasks.push(variant(s, test.seconds, test.unit, en))
-      if (dual) tasks.push(variant(s, test.seconds, test.unit, en, draft, true))
-    }
+    const patterns = unsure ? unsureModes : [s.guide?.mode]
+    const tasks = patterns
+      .filter((mode) => mode !== s.guide?.mode)
+      .map((mode) => variant(s, base, draft!.serviceUnit, en, draft, mode))
+    if (test) for (const mode of patterns) tasks.push(variant(s, test.seconds, test.unit, en, draft, mode))
     set({ id, tests: [] })
     const tests: Choice[] = []
     const failed = () => set({ id, tests: [], error: 'failed' })
@@ -101,18 +90,28 @@ export function useExperiments(
           return
         }
         worker.terminate()
-        set({ id, tests, selected: test ? tests[dual ? (test.alternate ? 2 : 1) : 0] : undefined })
+        const selected =
+          test &&
+          tests.find(
+            ({ scenario }) =>
+              scenario.des.service.mean === test.seconds && scenario.guide?.mode === test.mode,
+          )
+        set({ id, tests, selected })
       },
       failed,
     )
-  }, [id, s, available, dual, test, attempt])
+  }, [id, s, available, unsure, test, attempt])
   const selected = active?.selected
-  const rows: Choice[] = s && run ? [{ scenario: s, run }, ...(active?.tests ?? [])] : []
+  const rows = active?.tests.slice() ?? []
+  const baseline = s && run ? { scenario: s, run } : undefined
+  if (baseline) {
+    const index = unsure ? unsureModes.findIndex((mode) => mode === s?.guide?.mode) : 0
+    rows.splice(index, 0, baseline)
+  }
   const busy =
-    available && !!((!active && (dual || test)) || (active && !active.error && !active.tests.length))
+    available && !!((!active && (unsure || test)) || (active && !active.error && !active.tests.length))
   const select = (entry?: Choice) =>
     set((prev) => prev && { ...prev, selected: entry?.run.runId === id ? undefined : entry })
-  const alternate = dual && !!selected && selected.scenario.guide?.mode !== s?.guide?.mode
   const panel =
     available && s && id ? (
       <Trial
@@ -121,7 +120,7 @@ export function useExperiments(
         s={s}
         initial={test}
         busy={busy}
-        submit={(next) => request({ id, test: { ...next, alternate } })}
+        submit={(next) => request({ id, test: { ...next, mode: (selected?.scenario ?? s).guide?.mode } })}
       />
     ) : undefined
   const message = active?.error
@@ -141,18 +140,26 @@ export function useExperiments(
         </button>
       )}
     </p>
-  ) : rows.length > 1 ? (
+  ) : baseline && rows.length > 1 ? (
     <Alternatives
       en={en}
       rows={rows}
-      chosen={selected ?? rows[0]}
+      chosen={selected ?? baseline}
       select={select}
-      dual={dual}
+      unsure={unsure}
       unit={test?.unit ?? s?.guide?.unit ?? 'seconds'}
     />
   ) : null
   const enrich = (run: Run) => {
-    if (selected) select({ ...selected, run })
+    set((prev) => {
+      if (!prev?.selected || prev.selected.scenario.id !== run.scenarioId) return prev
+      const choice = { ...prev.selected, run }
+      return {
+        ...prev,
+        selected: choice,
+        tests: prev.tests.map((c) => (c.scenario.id === run.scenarioId ? choice : c)),
+      }
+    })
   }
   return { selected, reset: () => select(), enrich, panel, chart, pending: busy && !!test }
 }
@@ -258,68 +265,97 @@ export function TrialActions({
   )
 }
 
+function comparisonValues(c: Choice) {
+  const { metrics, statistics } = c.run.des!
+  return {
+    peakM: statistics.peak.p95,
+    exceed: statistics.meanExceed,
+    storage: metrics.storage,
+  }
+}
+
 function Alternatives({
   unit,
   rows,
   chosen,
   select,
   en,
-  dual,
+  unsure,
 }: {
   rows: Choice[]
   chosen: Choice
   select: (c: Choice) => void
   en: boolean
-  dual: boolean
+  unsure: boolean
   unit: ServiceUnit
 }) {
   const t = translate(en)
-  const m = chosen.run.des!.metrics
+  const m = comparisonValues(chosen)
   const saved = rows[0].scenario
-  const original = rows.find(
-    (c) =>
-      c.scenario.des.service.mean === saved.des.service.mean &&
-      c.scenario.guide?.mode === chosen.scenario.guide?.mode,
-  )!.run.des!.metrics
-  const extent = Math.max(1, ...rows.map((c) => c.run.des!.metrics.peakM), m.storage)
+  const original = comparisonValues(
+    rows.find(
+      (c) =>
+        c.scenario.des.service.mean === saved.des.service.mean &&
+        c.scenario.guide?.mode === chosen.scenario.guide?.mode,
+    )!,
+  )
+  const extent = Math.max(1, ...rows.map((c) => comparisonValues(c).peakM), m.storage)
+  const random = chosen.run.des!.statistics.random
   const delta = difference(original.peakM, m.peakM)
   const changed = chosen.scenario.des.service.mean !== saved.des.service.mean
   const time = (n: number) => (n === 0 ? t('0 นาที', '0 min') : span(n, en))
   return (
     <section className="panel alternatives" data-testid="trial-comparison">
       <h2>
-        {dual
+        {unsure
           ? t('ยอดรถเท่ากัน ถ้ามาคนละจังหวะล่ะ', 'Same count, different arrival patterns')
           : t('เทียบกับค่าเดิม', 'Compare service rates')}
       </h2>
       <p>
-        {dual &&
+        {unsure &&
           t(
-            'ยังไม่ทราบจังหวะจริง จึงลองสองแบบ ผลจริงอาจต่างจากทั้งคู่ ',
-            'These two assumptions may both differ from reality. ',
+            'แถวจริงอาจยาวกว่าทั้งแบบสม่ำเสมอและแบบกลุ่ม แบบสุ่มคงยอดรถแต่ละช่วง แสดงค่ากลาง (P50) และใช้ P95 ของระยะสูงสุดแต่ละรอบวาดแถบ ',
+            'Actual queues can exceed both the even and grouped examples. Random times preserve each count. The random row shows the median (P50) and plots P95 of the per-run peaks. ',
           )}
         {t('เลือกแถวเพื่อดูผัง · เส้นประคือระยะที่มี ', 'Select a row to view its queue · Dashed line marks ')}
         {display(m.storage)} {t('ม.', 'm')}
       </p>
       {rows.map((c) => {
-        const data = c.run.des!.metrics
+        const data = comparisonValues(c)
+        const stats = c.run.des!.statistics
         const gap = difference(data.storage, data.peakM)
         const speed = c.scenario.des.service.mean
-        const assumed = c.scenario.guide?.mode === 'group' ? t('เป็นกลุ่ม', 'Groups') : t('สม่ำเสมอ', 'Even')
         return (
-          <button key={c.run.runId} aria-pressed={c.run.runId === chosen.run.runId} onClick={() => select(c)}>
+          <button
+            key={c.run.runId}
+            className={stats.random ? 'random-pattern' : undefined}
+            aria-pressed={c.run.runId === chosen.run.runId}
+            onClick={() => select(c)}
+          >
             <span>
-              {dual && assumed + ' · '}
+              {unsure && patternName(c.scenario.guide!.mode, en) + ' · '}
               {unit === 'hourly'
                 ? display(3600 / speed) + t(' คัน/ชม./ช่อง', ' veh/h/lane')
                 : display(speed) + t(' วิ/คัน', ' s/vehicle')}
+              {stats.random && (
+                <small>
+                  {' '}
+                  · {stats.runs}
+                  {t(' รอบ', ' runs')}
+                </small>
+              )}
             </span>
             <span className="experiment-track" aria-hidden="true">
               <i style={{ width: (Math.min(data.peakM, data.storage) / extent) * 100 + '%' }} />
-              <i style={{ width: (data.peakExcess / extent) * 100 + '%' }} />
+              <i style={{ width: (Math.max(0, -gap) / extent) * 100 + '%' }} />
               <i style={{ left: (data.storage / extent) * 100 + '%' }} />
             </span>
             <span>
+              {stats.random && (
+                <>
+                  P50 {display(stats.peak.p50)} {t('ม.', 'm')} · P95{' '}
+                </>
+              )}
               {display(data.peakM)} {t('ม.', 'm')} ·{' '}
               <b className={gap < 0 ? 'warn' : ''}>
                 {gap === 0
@@ -334,6 +370,7 @@ function Alternatives({
       })}
       {changed && (
         <p className="experiment-delta" role="status">
+          {random && 'P95 · '}
           {delta === 0
             ? t('ระยะสูงสุดเท่าเดิม', 'Same peak length')
             : (delta > 0
@@ -341,7 +378,10 @@ function Alternatives({
                 : t('ระยะสูงสุดเพิ่มขึ้น ', 'Peak increased by ')) +
               display(Math.abs(delta)) +
               t(' เมตร', ' m')}{' '}
-          · {t('เวลาที่เกินพื้นที่จาก ', 'Time over storage from ')}
+          ·{' '}
+          {random
+            ? t('เวลาเฉลี่ยที่เกินพื้นที่จาก ', 'Mean time over storage from ')
+            : t('เวลาที่เกินพื้นที่จาก ', 'Time over storage from ')}
           {time(original.exceed)}
           {t(' เป็น ', ' to ')}
           {time(m.exceed)}

@@ -10,6 +10,7 @@ import { rowLabel } from './scenarioLabel'
 
 interface ComparisonProps {
   excluded: number
+  chooseMethod: (mode: Scenario['mode']) => void
   s: Scenario
   en: boolean
   rows: ComparisonRow[]
@@ -21,7 +22,7 @@ interface ComparisonProps {
   onDraftChange: () => void
 }
 export function Compare(props: ComparisonProps) {
-  return <ComparisonForm key={props.s.id} {...props} />
+  return <ComparisonForm key={props.s.id + props.s.mode} {...props} />
 }
 function ComparisonForm({
   s,
@@ -33,6 +34,7 @@ function ComparisonForm({
   busy,
   edit,
   excluded,
+  chooseMethod,
   onDraftChange,
 }: ComparisonProps) {
   const applied = appliedGrid(rows)
@@ -225,9 +227,23 @@ function ComparisonForm({
           </h2>
           <SlidersHorizontal />
         </div>
+        <Select
+          name={t('วิธีเปรียบเทียบ', 'Comparison method')}
+          value={s.mode}
+          set={chooseMethod}
+          items={{ des: t('จำลอง', 'Simulation'), quick: t('ทฤษฎี', 'Theory') }}
+        />
+        {!des && (
+          <small>
+            {t(
+              'ใช้ข้อมูลทฤษฎีของแต่ละทางเลือก แยกจากข้อมูลจำลอง',
+              'Uses each scenario’s theory inputs, independent of its simulation inputs.',
+            )}
+          </small>
+        )}
         {excluded > 0 && (
           <p>
-            {t('แยกทางเลือกคนละวิธีหรือหน่วยออก ', 'Excluded other methods or units · ')}
+            {t('แยกทางเลือกที่หน่วยต่างกันออก ', 'Excluded scenarios with different units · ')}
             {excluded}
           </p>
         )}

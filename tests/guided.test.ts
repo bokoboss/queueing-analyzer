@@ -77,7 +77,7 @@ describe('guided queue entry', () => {
   it('preserves the original gate example and compares equal totals when unsure about the pattern', () => {
     const d: Draft = { ...sample, pattern: 'unsure' }
     const v = demandFor(d)
-    expect(modes(d, v)).toEqual(['even', 'group'])
+    expect(modes(d, v)).toEqual(['even', 'group', 'fixed'])
     expect(groupValues(d, v)).toEqual({ size: 10, gap: 2 })
     expect(describeArrivals(d, v, 'group', true)).toContain('120 s')
     expect(arrivalTimes(d, v, 'even').slice(0, 3)).toEqual([0, 12, 24])
@@ -94,6 +94,7 @@ describe('guided queue entry', () => {
     }
     const v = demandFor(d)
     for (const mode of modes(d, v)) {
+      if (mode === 'fixed') continue // Random arrivals are drawn per run by the engine.
       const times = arrivalTimes(d, v, mode)
       expect(times).toHaveLength(121)
       expect(times).toEqual([...times].sort((a, b) => a - b))

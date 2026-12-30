@@ -20,7 +20,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import {
-  noCriterion,
+  forMethod,
   engineVersion,
   examples,
   projectSchema,
@@ -60,17 +60,18 @@ type View = TabState['view']
 type Modal = 'projects' | 'advanced' | 'sampling' | 'import' | 'meta' | 'details' | 'export' | ''
 type Entry = NonNullable<TabState['form']>['entry']
 type Exit = 'cancel' | 'manual' | 'own'
+type Method = Scenario['mode']
+function compatible(a: Scenario, base: Scenario) {
+  return base.mode === 'des' || base.quick.unit === a.quick.unit
+}
 function comparisonJob(project: Project, base: Scenario, grid?: Grid): Job {
   return {
     type: 'compare',
     scenarios: [
       base,
-      ...project.scenarios.filter(
-        (a) =>
-          a.id !== base.id &&
-          a.mode === base.mode &&
-          (base.mode === 'des' || base.quick.unit === a.quick.unit),
-      ),
+      ...project.scenarios
+        .filter((a) => a.id !== base.id && compatible(a, base))
+        .map((a) => forMethod(a, base.mode)),
     ],
     criterion: base.criterion,
     grid,
@@ -83,6 +84,8 @@ export function App() {
   const [p, setProject] = useState<Project | null>(),
     [latest, setLatest] = useState<Pick<Project, 'name' | 'projectId'>>(),
     [view, tab] = useState<View>('des'),
+    [method, setMethod] = useState<Method>('des'),
+    [comparisonMethod, setComparisonMethod] = useState<Method>('des'),
     [modal, popup] = useState<Modal>(''),
     [initial, setInitial] = useState('')
   const [busy, progress] = useState(''),
@@ -103,7 +106,8 @@ export function App() {
   const restored = useRef<Project | undefined>(undefined)
   const writer = useRef<ReturnType<typeof projectWriter> | undefined>(undefined)
   const [conflict, setConflict] = useState<'prompt' | 'paused'>()
-  const s = p?.scenarios.find((x) => x.id === p.activeId)
+  const stored = p?.scenarios.find((x) => x.id === p.activeId)
+  const s = useMemo(() => stored && forMethod(stored, method), [stored, method])
   const [entry, enter] = useState<Entry>()
   const wizard = useRef<WizardStatus>(null)
   const [discard, setDiscard] = useState<Exit>()
@@ -140,6 +144,7 @@ export function App() {
         }
         cancel()
         if (data.error) fail(data.error)
+        else if (data.run && data.run.scenarioId === preview?.scenario.id) experiment.enrich(data.run)
         else if (data.run) result(data.run)
         else if (data.rows) compare(data.rows)
       },
@@ -155,7 +160,7 @@ export function App() {
       fail(validation(a, en))
       return
     }
-    result(undefined)
+    if (a.id !== preview?.scenario.id) result(undefined)
     configure({ summary: true })
     toggle(false)
     start({ type: 'run', scenario: a, replication })
@@ -178,6 +183,7 @@ export function App() {
     auto = false,
     target?: View,
     origin: 'change' | 'stored' | 'selection' = 'change',
+    previous?: TabState,
   ) {
     if (origin === 'stored' || q.projectId !== p?.projectId) {
       writer.current = projectWriter(origin === 'stored' ? q.revision : undefined)
@@ -193,8 +199,17 @@ export function App() {
     enter(undefined)
     setManual(false)
     toggle(false)
-    const active = q.scenarios.find((x) => x.id === q.activeId)
-    tab(active && (target === 'compare' || target === 'report') ? target : (active?.mode ?? 'des'))
+    const selected = q.scenarios.find((x) => x.id === q.activeId)
+    const sameProject = p?.projectId === q.projectId
+    const defaultMethod = q.scenarios.length && q.scenarios.every((a) => a.mode === 'quick') ? 'quick' : 'des'
+    const comparison = previous?.comparisonMethod ?? (sameProject ? comparisonMethod : defaultMethod)
+    const nextView = selected ? (target ?? selected.mode) : 'des'
+    const reportMethod = previous?.method ?? (origin === 'selection' ? method : (selected?.mode ?? 'des'))
+    const nextMethod = nextView === 'compare' ? comparison : nextView === 'report' ? reportMethod : nextView
+    const active = selected && forMethod(selected, nextMethod)
+    setComparisonMethod(comparison)
+    setMethod(nextMethod)
+    tab(nextView)
     if (active && target === 'compare') {
       start(comparisonJob(q, active))
       return
@@ -213,6 +228,7 @@ export function App() {
       previous?.calculated || q.scenarios.every((x) => x.sourceType === 'synthetic'),
       previous?.view,
       'stored',
+      previous,
     )
     setManual(previous?.manual ?? false)
     window.scrollTo(0, 0)
@@ -241,6 +257,8 @@ export function App() {
       activeId: p?.activeId,
       revision: p?.revision,
       view,
+      method,
+      comparisonMethod,
       manual,
       calculated: !!run,
       form: entry && wizard.current ? { entry, progress: wizard.current } : undefined,
@@ -313,7 +331,7 @@ export function App() {
   }, [conflict])
   useEffect(() => {
     if (!p || !projectSchema.safeParse(p).success) return
-    lastValid.current = s
+    lastValid.current = stored
     // Opening saved data and browsing scenarios are reads, not edits.
     if (restored.current === p) {
       restored.current = undefined
@@ -590,24 +608,27 @@ export function App() {
     compare([])
     start(comparisonJob(project, next, grid))
   }
+  function chooseComparison(mode: Method) {
+    if (!stored) return
+    if (mode !== method) clear()
+    setMethod(mode)
+    setComparisonMethod(mode)
+    start(comparisonJob(project, forMethod(stored, mode)))
+  }
   function navigate(v: View) {
-    if (!s || !valid || busy) return
+    if (!s || !stored || !valid || busy) return
     setRetryJob(undefined)
     fail('')
     if (v === 'compare' || v === 'quick') experiment.reset()
     if (v === 'des' || v === 'quick') {
       if (s.mode !== v) {
-        const a: Scenario = {
-          ...s,
-          mode: v,
-          criterion: s.inactiveCriterion ?? { ...noCriterion },
-          inactiveCriterion: s.criterion,
-        }
-        update(a)
-        compute(a)
+        clear()
+        setMethod(v)
+        compute(forMethod(stored, v))
       } else if (!run) compute(s)
-    } else if (v === 'compare' && !rows.length) evaluate(s.criterion)
-    else if (v === 'report' && !run) compute(s)
+    } else if (v === 'compare' && (method !== comparisonMethod || !rows.length)) {
+      chooseComparison(comparisonMethod)
+    } else if (v === 'report' && !run) compute(s)
     tab(v)
     toggle(false)
     window.scrollTo(0, 0)
@@ -655,6 +676,11 @@ export function App() {
     !output?.trace.some((step) => step.stepId === report.metric || step.metricId === report.metric)
       ? { ...report, metric: undefined }
       : report
+  // Exports must identify the inputs used by this run, including the method-specific criterion.
+  const runProject =
+    s && s !== stored
+      ? { ...project, scenarios: project.scenarios.map((a) => (a.id === s.id ? s : a)) }
+      : project
   const context: ReportContext | undefined = preview
     ? {
         ...scope,
@@ -664,13 +690,13 @@ export function App() {
         en,
       }
     : run && s && run.scenarioId === s.id
-      ? { ...scope, run, project, comparison: rows, en }
+      ? { ...scope, run, project: runProject, comparison: rows, en }
       : undefined
   const detailsCtx =
     context ??
     (comparison
       ? {
-          project,
+          project: runProject,
           comparison: rows,
           run: {
             scenarioId: comparison.scenario.id,
@@ -829,7 +855,7 @@ export function App() {
                   >
                     {p.scenarios.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {scenarioLabel(x, en)}
+                        {scenarioLabel(forMethod(x, method), en)}
                       </option>
                     ))}
                   </select>
@@ -1023,7 +1049,7 @@ export function App() {
                       load={() => popup('import')}
                     />
                   )}
-                  <div className="stack work-stack">
+                  <div className="stack work-stack" inert={!!preview && !!busy}>
                     {output?.des && shown ? (
                       <Replay
                         comparisonPanel={experiment.chart}
@@ -1031,14 +1057,14 @@ export function App() {
                         s={shown}
                         r={output.des}
                         en={en}
-                        onSampling={() => popup('sampling')}
+                        onSampling={preview ? undefined : () => popup('sampling')}
                         sidePanel={
                           simple && experiment.panel ? (
                             <aside className="panel try-rate">{experiment.panel}</aside>
                           ) : undefined
                         }
                         trialPanel={!simple ? experiment.panel : undefined}
-                        rerun={(i) => compute(s, i)}
+                        rerun={(i) => compute(shown, i)}
                         inspect={inspect}
                         snapshotDetails={snapshotDetails}
                       />
@@ -1083,11 +1109,8 @@ export function App() {
               {view === 'compare' && (
                 <Compare
                   s={s}
-                  excluded={
-                    project.scenarios.filter(
-                      (a) => a.mode !== s.mode || (s.mode === 'quick' && s.quick.unit !== a.quick.unit),
-                    ).length
-                  }
+                  chooseMethod={chooseComparison}
+                  excluded={project.scenarios.filter((a) => !compatible(a, s)).length}
                   en={en}
                   rows={rows}
                   evaluate={evaluate}

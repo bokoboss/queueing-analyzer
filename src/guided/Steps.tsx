@@ -50,8 +50,8 @@ function inputLabels(en: boolean) {
 function lines(d: Draft, en: boolean, v?: Demand) {
   const t = translate(en)
   const patternLabels = en
-    ? { even: 'Evenly spaced', group: 'In groups', unsure: 'Compare both', '': 'Select a pattern' }
-    : { even: 'มาสม่ำเสมอ', group: 'มาเป็นกลุ่ม', unsure: 'เทียบสองจังหวะ', '': 'ยังไม่ได้เลือก' }
+    ? { even: 'Evenly spaced', group: 'In groups', unsure: 'Compare three patterns', '': 'Select a pattern' }
+    : { even: 'มาสม่ำเสมอ', group: 'มาเป็นกลุ่ม', unsure: 'เทียบสามจังหวะ', '': 'ยังไม่ได้เลือก' }
   const inbound = d.direction === 'เข้า'
   const hourly = d.serviceUnit === 'hourly'
   const service = +d.service > 0 ? fmt(hourly ? 3600 / +d.service : +d.service) : '…'
@@ -439,7 +439,10 @@ export function Rhythm({ d, update, errors, v, en }: Props & { v: Demand }) {
           {
             id: 'unsure',
             name: t('ยังไม่แน่ใจ', 'Not sure'),
-            detail: t('ลองทั้งสองแบบ แล้วดูว่าผลต่างกันแค่ไหน', 'Compare both patterns using the same vehicle count'),
+            detail: t(
+              'เทียบแบบสม่ำเสมอ แบบกลุ่ม และแบบสุ่ม โดยคงยอดรถเดิม',
+              'Compare even, grouped and random arrivals with the same counts',
+            ),
             icon: <HelpCircle />,
           },
         ]}
@@ -480,7 +483,10 @@ export function Rhythm({ d, update, errors, v, en }: Props & { v: Demand }) {
             'We will compare evenly spaced arrivals with groups of up to 10 vehicles, ',
           )}
           {fmt(groupValues(d, v).gap)}
-          {t(' วินาที เป็นตัวอย่างเพื่อเปรียบเทียบเท่านั้น', ' s apart. These are assumptions.')}
+          {t(
+            ' วินาที ส่วนแบบสุ่มจะสุ่มเวลาเข้าภายในแต่ละช่วง แถวจริงอาจยาวกว่าทั้งสองตัวอย่าง',
+            ' s apart. Random arrival times keep each interval’s count. Actual queues may exceed both examples.',
+          )}
         </Notice>
       )}
     </>
@@ -611,7 +617,7 @@ export function Review({
       <Clock3 />,
       known ? t('จังหวะรถ', 'Arrivals') : t('จังหวะที่สมมติ', 'Arrival assumption'),
       d.pattern === 'unsure' && !known
-        ? t('เทียบแบบสม่ำเสมอกับแบบกลุ่ม · ', 'Evenly spaced vs. grouped · ') + describe(d, v, 'group', en)
+        ? t('เทียบแบบสม่ำเสมอ แบบสุ่ม และแบบกลุ่ม · ', 'Even, random and grouped · ') + describe(d, v, 'group', en)
         : known
           ? facts[2]
           : describe(d, v, d.pattern === 'group' ? 'group' : 'even', en),

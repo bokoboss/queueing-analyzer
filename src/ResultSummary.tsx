@@ -96,11 +96,21 @@ export function ResultSummary({ r, s, en, inspect }: SummaryProps) {
   const tone = over || m.rejected ? 'over' : empty || limit || r.warnings.length ? 'review' : 'fits'
   const Icon = tone === 'over' ? TriangleAlert : tone === 'review' ? Info : CircleCheck
   return (
-    <section className={'panel result-summary ' + tone} aria-label={t('ผลตลอดช่วงวัด', 'Measurement period')}>
+    <section
+      className={'panel result-summary ' + (r.statistics.random ? 'selected-run' : tone)}
+      aria-label={t('ผลตลอดช่วงวัด', 'Measurement period')}
+    >
       <div className="result-headline">
         <Icon aria-hidden="true" />
         <div>
-          <h2>{title}</h2>
+          {r.statistics.random ? (
+            <h3>
+              {t('รอบที่ ', 'Run ')}
+              {r.replication} · {title}
+            </h3>
+          ) : (
+            <h2>{title}</h2>
+          )}
           {!empty && (
             <button className="result-length" data-testid="metric-peakM" onClick={() => inspect('peakM')}>
               <span>
