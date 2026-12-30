@@ -98,6 +98,7 @@ export function App() {
   const [retryJob, setRetryJob] = useState<Job>()
   const failure = useRef<HTMLDivElement>(null)
   const lastValid = useRef<Scenario | undefined>(undefined)
+  const restored = useRef<Project | undefined>(undefined)
   const s = p?.scenarios.find((x) => x.id === p.activeId)
   const [entry, enter] = useState<Entry>()
   const wizard = useRef<WizardProgress>(null)
@@ -237,8 +238,10 @@ export function App() {
       .then((q) => {
         if (!live) return
         const sameProject = q && q.projectId === previous?.projectId
-        if (sameProject) resume(q, previous)
-        else showWelcome(q)
+        if (sameProject) {
+          restored.current = q
+          resume(q, previous)
+        } else showWelcome(q)
         const form = previous?.form
         if (
           form &&
@@ -264,6 +267,11 @@ export function App() {
   useEffect(() => {
     if (!p || !projectSchema.safeParse(p).success) return
     lastValid.current = s
+    // A reload is a read. Do not overwrite another tab's last save or change the resume button.
+    if (restored.current === p) {
+      restored.current = undefined
+      return
+    }
     persist(p)
       .then(() => saveFail(false))
       .catch(() => saveFail(true))

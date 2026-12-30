@@ -233,6 +233,13 @@ test('Refreshing each menu stays on the same project, independently of another t
     await expect(tab).toHaveAttribute('aria-current', 'page')
     await expect(page.locator(selector).first()).toBeVisible()
     await expect(page.getByTestId('scenario')).toHaveValue(id)
+    if (menu === 'des') {
+      // Refreshing the first tab must not replace the second project's last-save marker.
+      const home = await context.newPage()
+      await home.goto('./')
+      await expect(home.getByTestId('resume-project')).toContainText('Second project', { timeout: 3000 })
+      await home.close()
+    }
   }
   await other.reload()
   await expect(other.locator('main h1')).toHaveText('Second project')
