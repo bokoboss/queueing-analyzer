@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { scenario, scenarioSchema } from '../src/domain'
-import { editSimulation } from '../src/sampling'
+import { editRawSimulation, editSimulation } from '../src/sampling'
 
 const base = scenario('Baseline', true)
 const poisson = { ...base.des.arrival, kind: 'poisson' as const }
@@ -41,4 +41,36 @@ it('retains manual counts and existing stochastic projects, including one run', 
     const legacy = scenarioSchema.parse({ ...base, des: { ...base.des, arrival: poisson, replications } })
     expect(editSimulation(legacy, { storage: 23 }).des.replications).toBe(replications)
   }
+})
+
+it('recognizes unchanged automatic counts in raw data, including a tighter run limit', () => {
+  const storage = editRawSimulation(base, JSON.stringify({ ...base.des, storage: 32 }))
+  expect(storage.des.storage).toBe(32)
+  expect(editSimulation(storage, { arrival: poisson }).des.replications).toBe(100)
+  const random = editRawSimulation(base, JSON.stringify({ ...base.des, arrival: poisson }))
+  expect(random.des.replications).toBe(100)
+  const capped = editRawSimulation(random, JSON.stringify({ ...random.des, maxRuns: 45 }))
+  expect(capped.des.replications).toBe(45)
+  expect(
+    editRawSimulation(capped, JSON.stringify({ ...capped.des, arrival: base.des.arrival })).des.replications,
+  ).toBe(1)
+})
+
+it('keeps explicit and legacy run counts through raw edits and resets only on omission', () => {
+  expect(editRawSimulation(base, JSON.stringify(base.des))).toBe(base)
+  const random = editSimulation(base, { arrival: poisson })
+  const one = editRawSimulation(random, JSON.stringify({ ...random.des, replications: 1 }))
+  const manual = editSimulation(base, { replications: 1 })
+  const legacy = scenarioSchema.parse({ ...base, des: { ...base.des, arrival: poisson } })
+  for (const s of [one, manual, legacy]) {
+    const raw = { ...s.des, storage: 47, arrival: poisson }
+    expect(editRawSimulation(s, JSON.stringify(raw)).des.replications).toBe(1)
+    expect(editRawSimulation(s, JSON.stringify({ ...raw, replications: undefined })).des.replications).toBe(
+      100,
+    )
+  }
+  expect(() => editRawSimulation(random, JSON.stringify({ ...random.des, replications: 0 }))).toThrow()
+  expect(() =>
+    editRawSimulation(one, JSON.stringify({ ...one.des, replications: 300, maxRuns: 50 })),
+  ).toThrow()
 })

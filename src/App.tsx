@@ -98,7 +98,7 @@ export function App() {
   const [entry, enter] = useState<Entry>()
   const wizard = useRef<WizardStatus>(null)
   const [resumedForm, setResumedForm] = useState<WizardProgress>()
-  // A draft never becomes part of the example project.
+  // A new-project draft belongs to this tab, independently of the project being viewed.
   const [held, hold] = useState<WizardProgress>()
   const [manual, setManual] = useState(false)
   const draft = useMemo(() => (s?.guide ? guidedDraft(s, en) : undefined), [s, en])
@@ -165,9 +165,7 @@ export function App() {
     setInitial('')
   }
   function open(q: Project, auto = false, target?: View, origin: Origin = 'change', previous?: TabState) {
-    const restoringExample = deleted?.kind === 'project' && deleted.data.project.projectId === q.projectId
-    if (entry !== 'example' && origin !== 'example' && !restoringExample && q.projectId !== p?.projectId)
-      hold(undefined)
+    if (entry === 'new') hold(undefined)
     clear()
     close()
     setResumedForm(undefined)
@@ -196,7 +194,7 @@ export function App() {
     )
       compute(active)
   }
-  function resume(q: Project, previous?: TabState, temporary = false) {
+  function resume(q: Project, temporary = false, previous?: TabState) {
     const activeId = previous?.activeId
     if (activeId && q.scenarios.some((a) => a.id === activeId)) q = { ...q, activeId }
     open(
@@ -232,7 +230,7 @@ export function App() {
             held,
           },
     ({ project, previous, temporary, form, held, failed }) => {
-      if (project && previous) resume(project, previous, temporary)
+      if (project && previous) resume(project, temporary, previous)
       else session.showWelcome(project)
       if (failed) session.saveFail(true)
       if (form) {
@@ -258,7 +256,7 @@ export function App() {
     setResumedForm(undefined)
     const back = entry === 'example' && held
     enter(back ? 'new' : undefined)
-    if (!back) hold(undefined)
+    if (entry === 'new') hold(undefined)
     fail('')
     window.scrollTo(0, 0)
   }
@@ -276,7 +274,7 @@ export function App() {
   function begin(target: Entry) {
     if (conflict) return setConflict('prompt')
     setResumedForm(undefined)
-    if (target === 'example') hold(wizard.current ?? undefined)
+    if (target === 'example' && entry === 'new' && wizard.current) hold(wizard.current)
     close()
     cancel()
     fail('')
@@ -318,6 +316,7 @@ export function App() {
       remove={session.remove}
       openStored={(q) => open(q, false, undefined, 'stored')}
       initial={initial}
+      hasDraft={!!held}
       guided={() => begin('new')}
     />
   )
@@ -545,7 +544,7 @@ export function App() {
         projects={projects}
         disabled={!s || !valid || !!busy || experiment.pending}
         blockReport={full && !!preview}
-        save={valid && !preview ? () => session.saveProject(project, true) : undefined}
+        save={valid && !preview ? () => session.saveProject(project, 'manual') : undefined}
       >
         {languageButton}
       </WorkspaceHeader>

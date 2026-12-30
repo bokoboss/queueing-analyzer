@@ -48,7 +48,14 @@ export interface DeletedProject {
   last?: Project
 }
 
-export async function deleteProject(target: Project): Promise<DeletedProject | undefined> {
+// Saving a selection can keep the same revision. Only the first write caused by
+// deleting a scenario in a temporary example may be removed by that scenario's Undo.
+const exampleDeletionKey = (id: string) => 'exampleDeletion:' + id
+
+export async function deleteProject(
+  target: Project,
+  undoExampleDeletion = false,
+): Promise<DeletedProject | undefined> {
   const db = await database()
   try {
     const tx = db.transaction(['projects', 'prefs'], 'readwrite')
@@ -60,7 +67,12 @@ export async function deleteProject(target: Project): Promise<DeletedProject | u
       prefs.get('history'),
       projects.getAllKeys(),
     ])
-    if (!project || project.revision !== target.revision) {
+    const key = exampleDeletionKey(target.projectId)
+    if (
+      !project ||
+      project.revision !== target.revision ||
+      (undoExampleDeletion && (await prefs.get(key)) !== String(target.revision))
+    ) {
       await tx.done
       return
     }
@@ -72,6 +84,7 @@ export async function deleteProject(target: Project): Promise<DeletedProject | u
     await projects.delete(target.projectId)
     const last = ids.length ? await projects.get(ids[0]) : undefined
     await Promise.all([
+      prefs.delete(key),
       prefs.put(JSON.stringify(ids), 'history'),
       last ? prefs.put(last.projectId, 'last') : prefs.delete('last'),
       tx.done,
@@ -85,12 +98,16 @@ export async function deleteProject(target: Project): Promise<DeletedProject | u
 export async function undoDeleteProject(deletion: DeletedProject) {
   // Advance the revision so a tab left open before deletion still has to resolve a conflict.
   const q = { ...deletion.project, revision: deletion.project.revision + 1 }
-  return (await persist(q, undefined, deletion)) ? q : undefined
+  return (await persist(q, undefined, { undo: deletion })) ? q : undefined
 }
 
 // The expected revision is the last one this tab actually read or committed.
 // Two tabs can both propose r+1. Compare the base, not the proposed number.
-async function persist(project: Project, expected: number | undefined, undo?: DeletedProject) {
+async function persist(
+  project: Project,
+  expected: number | undefined,
+  { undo, exampleDeletion }: { undo?: DeletedProject; exampleDeletion?: boolean } = {},
+) {
   const db = await database()
   try {
     const tx = db.transaction(['projects', 'prefs'], 'readwrite')
@@ -120,7 +137,13 @@ async function persist(project: Project, expected: number | undefined, undo?: De
       ids.splice(position, 0, project.projectId)
       await Promise.all([prefs.put(JSON.stringify(ids), 'history'), prefs.put(ids[0], 'last')])
     }
-    await Promise.all([projects.put(value, project.projectId), tx.done])
+    const key = exampleDeletionKey(project.projectId)
+    const mark = exampleDeletion && !current
+    await Promise.all([
+      mark ? prefs.put(String(project.revision), key) : prefs.delete(key),
+      projects.put(value, project.projectId),
+      tx.done,
+    ])
     return true
   } finally {
     db.close()
@@ -131,9 +154,9 @@ async function persist(project: Project, expected: number | undefined, undo?: De
 // finishes, and invalid intermediate edits can skip several revision numbers.
 export function projectWriter(expected?: number) {
   let tail = Promise.resolve()
-  return (project: Project) => {
+  return (project: Project, exampleDeletion = false) => {
     const result = tail.then(async () => {
-      const saved = await persist(project, expected)
+      const saved = await persist(project, expected, { exampleDeletion })
       if (saved) expected = project.revision
       return saved
     })

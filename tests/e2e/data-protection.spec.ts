@@ -162,6 +162,109 @@ test('examples stay local to this tab until a valid edit or explicit save', asyn
   expect((await stored(page)).all).toHaveLength(2)
 })
 
+async function deleteScenario(page: Page) {
+  await page.getByTestId('projects').click()
+  await button(page, 'Delete scenario').click()
+  await button(page, 'Delete scenario').click()
+  await expect(button(page, 'Undo')).toBeVisible()
+}
+
+test('undoing a scenario deletion restores the temporary example and keeps Resume on the real project', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('new-project').click()
+  await button(page, 'Manual project setup').click()
+  await saveName(page, 'Field survey')
+  await expect.poll(async () => (await stored(page)).all.length).toBe(1)
+  const before = await stored(page)
+  await page.getByTestId('projects').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Open gate example', exact: true }).click()
+  const scenario = page.getByTestId('scenario')
+  const options = scenario.locator('option')
+  await expect(options).toHaveCount(4)
+  await scenario.selectOption({ index: 1 })
+  await expect(page.getByTestId('metric-peakM')).toContainText('42')
+  const selected = await scenario.inputValue()
+  const labels = await options.allTextContents()
+  await deleteScenario(page)
+  await expect(options).toHaveCount(3)
+  await button(page, 'Undo').click()
+  const restored = async () => {
+    await expect(scenario).toHaveValue(selected)
+    await expect(options).toHaveText(labels)
+    await expect(page.getByTestId('metric-peakM')).toContainText('42')
+    expect(await stored(page)).toEqual(before)
+    await expect(page.getByTestId('demo-notice')).toContainText('saved separately')
+  }
+  await restored()
+  await page.reload()
+  await restored()
+  const home = await page.context().newPage()
+  await home.goto('./')
+  await expect(home.getByTestId('resume-project')).toContainText('Field survey')
+  await saveExample(page)
+  const { all, last } = await stored(page)
+  expect(all).toHaveLength(2)
+  expect(all.find((x) => x.projectId === last)?.activeId).toBe(selected)
+})
+
+test('saving a temporary example after deletion keeps it when the deletion is undone', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await deleteScenario(page)
+  await saveExample(page)
+  const { last } = await stored(page)
+  await button(page, 'Undo').click()
+  await expect(page.getByTestId('scenario').locator('option')).toHaveCount(4)
+  const saved = await stored(page)
+  expect(saved.last).toBe(last)
+  expect(saved.all).toHaveLength(1)
+  expect(saved.all[0].scenarios).toHaveLength(4)
+  await expect(page.getByTestId('demo-notice')).not.toContainText('saved separately')
+})
+
+test('undoing a temporary deletion cannot remove an example explicitly saved by another tab', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await deleteScenario(page)
+  const other = await secondTab(page)
+  await saveExample(other)
+  const saved = await stored(page)
+  await button(page, 'Undo').click()
+  await expect(page.getByRole('dialog')).toContainText('Project changed in another tab')
+  expect(await stored(page)).toEqual(saved)
+})
+
+test('undoing a temporary example deletion preserves a more recent save from another tab', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('try-example').click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  await deleteScenario(page)
+  const other = await page.context().newPage()
+  await other.goto('./')
+  await other.getByTestId('new-project').click()
+  await button(other, 'Manual project setup').click()
+  await saveName(other, 'Newer survey')
+  await expect.poll(async () => (await stored(other)).all.some((p) => p.name === 'Newer survey')).toBe(true)
+  const newer = (await stored(other)).all.find((p) => p.name === 'Newer survey')!
+  await button(page, 'Undo').click()
+  await expect(page.getByTestId('scenario').locator('option')).toHaveCount(4)
+  expect(await stored(page)).toEqual({ all: [newer], last: newer.projectId })
+  await page.goto('./')
+  await expect(page.getByTestId('resume-project')).toContainText('Newer survey')
+})
+
 test('saving and deleting a guided example leaves the original draft available after undo or reload', async ({
   page,
 }) => {
@@ -328,10 +431,7 @@ test('undo of a scenario deletion cannot overwrite a newer edit in another tab',
   await page.getByTestId('try-example').click()
   await expect(page.getByTestId('metric-peakM')).toBeVisible()
   await saveExample(page)
-  await page.getByTestId('projects').click()
-  await button(page, 'Delete scenario').click()
-  await button(page, 'Delete scenario').click()
-  await expect(button(page, 'Undo')).toBeVisible()
+  await deleteScenario(page)
   const other = await secondTab(page)
   await other.getByTestId('projects').click()
   await button(other, 'Rename project').click()
@@ -355,13 +455,7 @@ test('scenario deletion selects a valid neighbour, preserves other data and supp
   await expect(page.getByTestId('metric-peakM')).toBeVisible()
   await saveExample(page)
   const before = (await stored(page)).all[0]
-  const remove = async () => {
-    await page.getByTestId('projects').click()
-    await button(page, 'Delete scenario').click()
-    await button(page, 'Delete scenario').click()
-    await expect(button(page, 'Undo')).toBeVisible()
-  }
-  await remove()
+  await deleteScenario(page)
   await expect(page.getByTestId('scenario')).toHaveValue(before.scenarios[1].id)
   await expect(page.getByTestId('metric-peakM')).toContainText('42')
   const changed = (await stored(page)).all[0]
@@ -369,7 +463,7 @@ test('scenario deletion selects a valid neighbour, preserves other data and supp
   await button(page, 'Undo').click()
   await expect(page.getByTestId('scenario')).toHaveValue(before.activeId)
   expect((await stored(page)).all[0]).toEqual({ ...before, revision: before.revision + 2 })
-  for (let i = 0; i < 4; i++) await remove()
+  for (let i = 0; i < 4; i++) await deleteScenario(page)
   await expect(button(page, 'New scenario')).toBeVisible()
   expect((await stored(page)).all[0]).toMatchObject({ scenarios: [], activeId: '' })
   await button(page, 'Undo').click()

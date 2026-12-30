@@ -125,6 +125,7 @@ export function Projects({
   open,
   openStored,
   guided,
+  hasDraft,
   demo,
   remove,
   initial = '',
@@ -135,6 +136,7 @@ export function Projects({
   open: (p: Project, run?: boolean) => void
   openStored: (p: Project) => void
   guided: () => void
+  hasDraft: boolean
   demo: () => void
   remove: (kind: Kind, target: Project) => Promise<boolean>
   initial?: string
@@ -346,7 +348,7 @@ export function Projects({
                   }}
                 >
                   {k === 'duplicate' || k === 'copy' ? <Copy /> : <Plus />}
-                  {v}
+                  {k === 'new' && hasDraft ? t('กลับไปข้อมูลของฉัน', 'Back to my inputs') : v}
                 </button>
               ))}
               <button onClick={() => jsonBackup(p)} disabled={!available}>

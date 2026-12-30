@@ -81,6 +81,38 @@ test('random arrivals default to 100 runs and the overall headline is independen
   await expect(p.locator('.result-notes')).toContainText('Below specified minimum')
 })
 
+test('raw storage edits keep automatic sampling when selecting Poisson later', async ({ page: p }) => {
+  const d = await advanced(p)
+  await btn(d, 'Raw input').click()
+  const raw = field(d, 'DES JSON')
+  const value = JSON.parse(await raw.inputValue())
+  expect(value.replications).toBe(1)
+  await raw.fill(JSON.stringify({ ...value, storage: 32 }))
+  await btn(d, 'Apply settings').click()
+  await settings(p)
+  await field(p.locator('.setup'), 'Arrival process').selectOption('poisson')
+  await p.getByTestId('run').click()
+  await expect(p.getByTestId('run-summary')).toContainText('100 runs')
+})
+
+test('raw arrival edits default to 100 runs and respect an explicit override', async ({ page: p }) => {
+  const d = await advanced(p)
+  const raw = field(d, 'DES JSON')
+  await btn(d, 'Raw input').click()
+  const value = JSON.parse(await raw.inputValue())
+  value.arrival.kind = 'poisson'
+  await raw.fill(JSON.stringify(value))
+  await btn(d, 'Sampling').click()
+  await expect(field(d, 'Fixed replications')).toHaveValue('100')
+  await btn(d, 'Raw input').click()
+  await raw.fill(JSON.stringify({ ...value, replications: 7 }))
+  await btn(d, 'Sampling').click()
+  await expect(field(d, 'Fixed replications')).toHaveValue('7')
+  await btn(d, 'Apply settings').click()
+  await p.getByTestId('run').click()
+  await expect(p.getByTestId('run-summary')).toContainText('7 runs')
+})
+
 test('Raw input preserves a valid edit when reviewing other tabs', async ({ page: p }) => {
   const d = await advanced(p)
   await btn(d, 'Raw input').click()

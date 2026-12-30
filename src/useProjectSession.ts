@@ -5,12 +5,13 @@ import { translate } from './ui'
 
 export type Origin = 'change' | 'stored' | 'selection' | 'example'
 type Deletion =
-  { kind: 'scenario'; project: Project } | { kind: 'project'; data: DeletedProject; localSelection?: string }
+  | { kind: 'scenario'; project: Project; temporary: boolean }
+  | { kind: 'project'; data: DeletedProject; localSelection?: string }
 
 export function useProjectSession(
   en: boolean,
   note: (message: string) => void,
-  resume: (q: Project) => void,
+  resume: (q: Project, temporary?: boolean) => void,
   close: () => void,
   leaveProject: () => void,
 ) {
@@ -32,7 +33,7 @@ export function useProjectSession(
     setDeleted(undefined)
   }
   function activate(q: Project, origin: Origin) {
-    if (origin === 'stored' || q.projectId !== p?.projectId) {
+    if (origin === 'stored' || origin === 'example' || q.projectId !== p?.projectId) {
       writer.current = projectWriter(origin === 'stored' ? q.revision : undefined)
       setConflict(undefined)
       setExample(origin === 'example' ? q : undefined)
@@ -60,15 +61,15 @@ export function useProjectSession(
       showWelcome()
     }
   }
-  async function saveProject(q: Project, manualSave = false) {
+  async function saveProject(q: Project, reason: 'auto' | 'manual' | 'example-deletion' = 'auto') {
     const write = writer.current
     if (!write) return
     if (conflict) {
-      if (manualSave) setConflict('prompt')
+      if (reason === 'manual') setConflict('prompt')
       return
     }
     try {
-      const saved = await write(q)
+      const saved = await write(q, reason === 'example-deletion')
       if (write !== writer.current) return
       saveFail(false)
       if (!saved) {
@@ -76,7 +77,11 @@ export function useProjectSession(
         setConflict('prompt')
       } else {
         setExample(undefined)
-        if (manualSave) note(t('บันทึกในเครื่องแล้ว', 'Saved locally'))
+        if (reason === 'manual') {
+          if (deleted?.kind === 'scenario' && deleted.temporary)
+            setDeleted((current) => (current === deleted ? { ...deleted, temporary: false } : current))
+          note(t('บันทึกในเครื่องแล้ว', 'Saved locally'))
+        }
       }
       return saved
     } catch {
@@ -109,14 +114,15 @@ export function useProjectSession(
     if (kind === 'scenario') {
       if (!active) return false
       const next = removeActiveScenario(p)
-      const saved = await saveProject(next)
+      const temporary = !!example
+      const saved = await saveProject(next, temporary ? 'example-deletion' : 'auto')
       if (!saved) {
         // A conflicting write opens the conflict dialog instead of the confirmation.
         if (saved === false) close()
         return false
       }
       resume(next)
-      setDeleted({ kind, project: p })
+      setDeleted({ kind, project: p, temporary })
     } else {
       const data = await deleteProject(target)
       if (!data) return false
@@ -139,8 +145,18 @@ export function useProjectSession(
         const before = deleted.project
         if (p?.projectId !== before.projectId || p.revision !== before.revision + 1) return
         const next = { ...before, revision: p.revision + 1 }
-        if (!(await saveProject(next))) return
-        resume(next)
+        if (deleted.temporary) {
+          // Remove only the example created by this deletion. The same transaction
+          // restores the previous Resume target or keeps a newer save in first place.
+          const active = writer.current
+          const removed = await deleteProject(p, true)
+          if (active !== writer.current) return
+          if (!removed) {
+            setConflict('prompt')
+            return
+          }
+        } else if (!(await saveProject(next))) return
+        resume(next, deleted.temporary)
       } else {
         const restored = await undoDeleteProject(deleted.data)
         if (!restored) throw Error('PROJECT_ALREADY_EXISTS')

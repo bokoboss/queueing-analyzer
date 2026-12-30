@@ -187,6 +187,65 @@ for (const en of [false, true]) {
   )
 }
 
+async function tryExampleWithDraft(page: Page) {
+  const next = page.getByTestId('guided-next')
+  const count = page.getByRole('textbox', { name: 'จำนวนรถทั้งหมดใน 60 นาที' })
+  await page.goto('./')
+  await page.getByTestId('new-project').click()
+  await next.click()
+  await count.fill('187')
+  await page.getByRole('button', { name: 'ลองตัวอย่าง', exact: true }).click()
+  for (let i = 0; i < 5; i++) await next.click()
+  await expect(page.getByTestId('metric-arrivals')).toContainText('300')
+  await expect(page.getByTestId('demo-notice')).toContainText('กลับไปข้อมูลของฉัน')
+  return count
+}
+
+test('a held draft survives opening another project, cancelling its form and reloading', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('language').click()
+  await page.getByTestId('new-project').click()
+  await page.getByRole('button', { name: 'Manual project setup' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name', { exact: true }).fill('Field survey')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Field survey' })).toBeVisible()
+  await page.getByTestId('language').click()
+
+  const count = await tryExampleWithDraft(page)
+  const projects = page.getByTestId('projects')
+  await projects.click()
+  await dialog.getByRole('button', { name: /^Field survey ·/ }).click()
+  await page.getByRole('button', { name: 'กรอกทีละขั้น', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Field survey' })).toBeVisible()
+  await page.reload()
+  await projects.click()
+  await dialog.getByRole('button', { name: 'กลับไปข้อมูลของฉัน', exact: true }).click()
+  await expect(count).toHaveValue('187')
+  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'ทิ้งร่าง' }).click()
+  await projects.click()
+  await dialog.getByRole('button', { name: 'โครงการใหม่', exact: true }).click()
+  await page.getByTestId('guided-next').click()
+  await expect(count).toHaveValue('')
+})
+
+test('nested examples return to the original draft step and its latest inputs', async ({ page }) => {
+  const count = await tryExampleWithDraft(page)
+  await page.getByTestId('projects').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'เปิดตัวอย่างหน้าไม้กั้น' }).click()
+  await expect(page.getByTestId('metric-peakM')).toBeVisible()
+  if (!(await page.locator('.setup').isVisible())) await page.locator('.mobile-toggle').click()
+  await page.getByRole('button', { name: 'ลองกรอกตัวอย่างทีละขั้น' }).click()
+  await page.getByRole('button', { name: 'กรอกเอง' }).click()
+  await expect(count).toHaveValue('187')
+  await count.fill('245')
+  await page.getByRole('button', { name: 'ลองตัวอย่าง', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(count).toHaveValue('245')
+})
+
 test('Example stays separate from a draft, zero needs confirmation, and per-lane units survive detailed edits', async ({
   page,
 }) => {

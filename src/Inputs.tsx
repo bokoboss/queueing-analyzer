@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { FileInput, Plus, SlidersHorizontal, Trash2, ListChecks, Play } from 'lucide-react'
 import { type DesInput, type Arrival, type Service } from './des/types'
-import { desSchema } from './des/schema'
 import { serviceMoments } from './des'
-import { editSimulation } from './sampling'
+import { editRawSimulation, editSimulation } from './sampling'
 import { type Scenario, scenarioSchema } from './domain'
 import { translate, Field, Num, Select, Dialog, Warning, type Translate } from './ui'
 import { display } from './trace'
@@ -413,12 +412,7 @@ export function Advanced({
   const issue = validation(s, en)
   function readRaw() {
     try {
-      const input = JSON.parse(json)
-      const des = desSchema.parse(input)
-      if (JSON.stringify(des) === JSON.stringify(d)) return s
-      if ('replications' in input) return editSimulation(s, des)
-      const { replications: _runs, ...fields } = des
-      return editSimulation({ ...s, autoReplications: true }, fields)
+      return editRawSimulation(s, json)
     } catch (e) {
       error(
         t(
